@@ -9,6 +9,7 @@ import com.example.siggtrat.dto.EventoCicloVidaContratoDTO;
 import com.example.siggtrat.dto.PublicacaoContratoDTO;
 import com.example.siggtrat.dto.PosicaoTemporalContratoDTO;
 import com.example.siggtrat.dto.PreviaCicloVidaContratoDTO;
+import com.example.siggtrat.dto.RascunhoContratoRequisicao;
 import com.example.siggtrat.dto.RelacaoPrecedenciaEventoContratoDTO;
 import com.example.siggtrat.dto.TransferenciaGestaoContratoDTO;
 import com.example.siggtrat.dto.TransferenciaGestaoContratoRequisicao;
@@ -19,6 +20,7 @@ import com.example.siggtrat.dto.ProvaCampoHistoricoDTO;
 import com.example.siggtrat.dto.OrigemProvaCampoDTO;
 import com.example.siggtrat.dominio.documento.TipoFatoDocumental;
 import com.example.siggtrat.entidade.*;
+import com.example.siggtrat.excecao.ExcecaoVersaoRascunhoContrato;
 import com.example.siggtrat.repositorio.*;
 import com.example.siggtrat.utilitario.RelogioSistema;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -282,7 +284,7 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
 
     /** Cria um Contrato em estado RASCUNHO. */
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
-    public ContratoDTO criar(ContratoDTO dto) {
+    public ContratoDTO criar(RascunhoContratoRequisicao dto) {
         UsuarioAplicacao user = acessoOrganizacionalServico.usuarioAtual();
         acessoOrganizacionalServico.exigirGestaoContrato(user);
 
@@ -310,7 +312,7 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
      * Depois de publicado o contrato não volta a ser formulário livre.
      */
     @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
-    public ContratoDTO atualizar(Long id, ContratoDTO dto) {
+    public ContratoDTO atualizar(Long id, RascunhoContratoRequisicao dto) {
         UsuarioAplicacao user = acessoOrganizacionalServico.usuarioAtual();
         acessoOrganizacionalServico.exigirGestaoContrato(user);
 
@@ -326,9 +328,18 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
             );
         }
 
+        // A revisão do formulário é comparada após adquirir o lock e antes de
+        // alterar qualquer campo. O @Version só protege a transação, não a tela.
+        if (dto == null || dto.versaoEsperada() == null || dto.versaoEsperada() < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Informe a versão lida do rascunho para editar.");
+        }
+        if (dto.versaoEsperada() != contrato.getVersion()) {
+            throw new ExcecaoVersaoRascunhoContrato();
+        }
+
         GestaoLocal gestaoLocalDestino = resolverGestaoLocalParaEscrita(
                 user,
-                dto != null ? dto.gestaoLocalId() : null,
+                dto.gestaoLocalId(),
                 contrato.getGestaoLocal()
         );
 
@@ -336,7 +347,8 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
         mapearDTORascunho(dto, contrato);
         validarRascunho(contrato, id);
 
-        return paraDTO(contratoRepositorio.save(contrato));
+        // Materializa o incremento de @Version antes de produzir a resposta.
+        return paraDTO(contratoRepositorio.saveAndFlush(contrato));
     }
 
     /**
@@ -365,8 +377,11 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
                 .findByContratoIdOrderByLotacaoNomeAscJornadaDescricaoAscCargoNomeAsc(id);
         validarComposicoesParaPublicacao(contrato, composicoes);
 
-        if (contrato.getDataInicio().isBefore(RelogioSistema.hoje())) {
-            validarConfirmacaoCicloVida(contrato, "publicar", acaoPublicacao(contrato, dto), user);
+        AcaoCicloVidaContratoDTO acao = acaoPublicacao(contrato, dto);
+        // A prévia continua obrigatória no retroativo. Se enviada voluntariamente
+        // para hoje/futuro, não pode autorizar revisão diferente sob este lock.
+        if (contrato.getDataInicio().isBefore(RelogioSistema.hoje()) || acao.tokenPrevia() != null) {
+            validarConfirmacaoCicloVida(contrato, "publicar", acao, user);
         }
 
         identidadeContratualServico.reservar(contrato, contrato.getNumeroContrato(), contrato.getAnoContrato());
@@ -379,7 +394,6 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
         contrato.setPublicadoPorUsername(user != null ? user.getUsername() : null);
 
         Contrato salvo = contratoRepositorio.save(contrato);
-        AcaoCicloVidaContratoDTO acao = acaoPublicacao(contrato, dto);
         EventoCicloVidaContrato eventoPublicacao = registrarEvento(
                 salvo, TipoEventoCicloVidaContrato.PUBLICACAO, acao, user,
                 EstadoNegocialContrato.RASCUNHO.name(), EstadoNegocialContrato.PUBLICADO.name()
@@ -1217,21 +1231,6 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
             );
         }
 
-        if ((contrato.getDiaSemanaReduzido() == null) != (contrato.getHorasDiaReduzido() == null)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "Dia da semana reduzido e quantidade de horas devem ser informados juntos."
-            );
-        }
-
-        if (contrato.getHorasDiaReduzido() != null
-                && (contrato.getHorasDiaReduzido() < 1 || contrato.getHorasDiaReduzido() > 24)) {
-            throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST,
-                    "As horas do dia reduzido devem estar entre 1 e 24."
-            );
-        }
-
         validarUnicidadeNumeroAno(contrato, idAtual);
     }
 
@@ -1239,11 +1238,13 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
         identidadeContratualServico.validarDisponibilidade(contrato.getNumeroContrato(), contrato.getAnoContrato(), idAtual);
     }
 
-    private void mapearDTORascunho(ContratoDTO dto, Contrato entidade) {
+    private void mapearDTORascunho(RascunhoContratoRequisicao dto, Contrato entidade) {
         if (dto == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Dados do contrato não informados.");
         }
 
+        // Valida o par antes de consultas de catálogo que possam antecipar o flush.
+        mapearJornadaReduzida(dto, entidade);
         entidade.setNumeroContrato(limpar(dto.numeroContrato()));
         entidade.setAnoContrato(dto.anoContrato());
         entidade.setDescricao(limpar(dto.descricao()));
@@ -1252,16 +1253,37 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
 
         if (dto.ativo() != null) entidade.setAtivo(dto.ativo());
 
-        entidade.setDiaSemanaReduzido(dto.diaSemanaReduzido());
-        entidade.setHorasDiaReduzido(dto.horasDiaReduzido());
         entidade.setEfetivoPrevisto(dto.efetivoPrevisto() == null ? 0 : Math.max(0, dto.efetivoPrevisto()));
-        entidade.setMatriculaVinculoObrigatoria(dto.matriculaVinculoObrigatoria());
+        if (dto.matriculaVinculoObrigatoria() != null) {
+            entidade.setMatriculaVinculoObrigatoria(dto.matriculaVinculoObrigatoria().valorSobreposto());
+        }
 
         resolverTipoContratacao(dto, entidade);
         resolverEmpresa(dto, entidade);
     }
 
-    private void resolverTipoContratacao(ContratoDTO dto, Contrato entidade) {
+    private void mapearJornadaReduzida(RascunhoContratoRequisicao dto, Contrato entidade) {
+        boolean remover = Boolean.TRUE.equals(dto.removerJornadaReduzida());
+        boolean informar = dto.diaSemanaReduzido() != null || dto.horasDiaReduzido() != null;
+        if (remover && informar) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Para remover a jornada reduzida, não informe novos valores de dia ou horas.");
+        }
+        var dia = remover || informar ? dto.diaSemanaReduzido() : entidade.getDiaSemanaReduzido();
+        var horas = remover || informar ? dto.horasDiaReduzido() : entidade.getHorasDiaReduzido();
+        if ((dia == null) != (horas == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Dia da semana reduzido e quantidade de horas devem ser informados juntos.");
+        }
+        if (horas != null && (horas < 1 || horas > 24)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "As horas do dia reduzido devem estar entre 1 e 24.");
+        }
+        entidade.setDiaSemanaReduzido(dia);
+        entidade.setHorasDiaReduzido(horas);
+    }
+
+    private void resolverTipoContratacao(RascunhoContratoRequisicao dto, Contrato entidade) {
         if (dto.tipoContratacaoId() != null) {
             TipoContratacao tipo = tipoContratacaoRepositorio.findById(dto.tipoContratacaoId())
                     .orElseThrow(() -> new ResponseStatusException(
@@ -1305,7 +1327,7 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
                         tipo.getId(), data == null ? RelogioSistema.hoje() : data, tipo.getAtivo());
     }
 
-    private void resolverEmpresa(ContratoDTO dto, Contrato entidade) {
+    private void resolverEmpresa(RascunhoContratoRequisicao dto, Contrato entidade) {
         Fornecedor fornecedor = null;
 
         if (dto.fornecedorId() != null) {

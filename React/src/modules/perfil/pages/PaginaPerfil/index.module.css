@@ -152,6 +152,13 @@
   cursor: not-allowed;
 }
 
+.avisoCamera {
+  margin: 0 0 1rem;
+  color: var(--cor-texto-secundario);
+  font-size: var(--texto-sm);
+  line-height: 1.45;
+}
+
 .nomeUsuario {
   font-size: 1.25rem;
   font-weight: 700;

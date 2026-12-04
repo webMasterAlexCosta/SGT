@@ -217,7 +217,8 @@ mutar local.contrato.criar local POST /api/contratos "$contrato" "201"
 contrato_id=$(jq -r '(.data // .).id // empty' "$LAST_BODY")
 
 obter local.contrato.obter local "/api/contratos/$contrato_id"
-contrato_atualizado=$(printf '%s' "$contrato" | jq '.descricao="Contrato atualizado pelo teste funcional"')
+contrato_versao=$(jq -er '(.data // .).version | numbers' "$LAST_BODY")
+contrato_atualizado=$(printf '%s' "$contrato" | jq --argjson versao "$contrato_versao" +  '.descricao="Contrato atualizado pelo teste funcional" | .versaoEsperada=$versao')
 mutar local.contrato.atualizar local PUT "/api/contratos/$contrato_id" "$contrato_atualizado" "200"
 
 composicao=$(jq -nc --argjson lot "$lotacao_id" --argjson jornada "$jornada_id" --argjson cargo "$cargo_id" '{

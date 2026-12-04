@@ -2,12 +2,15 @@ package com.example.siggtrat.configuracao;
 
 import java.net.URI;
 import java.util.LinkedHashSet;
+import java.util.Locale;
 import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
+import org.springframework.boot.context.properties.bind.BindException;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.EnvironmentAware;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
@@ -23,11 +26,11 @@ public final class VerificadorConfiguracaoProducao implements BeanFactoryPostPro
     @Override public void setEnvironment(Environment environment) { this.ambiente = environment; }
 
     @Override public void postProcessBeanFactory(ConfigurableListableBeanFactory factory) throws BeansException {
-        verificar(ambiente);
-        LOG.info("SGT_PROD_CONFIG_VALID modalidade=TLS_DIRETO schema=validate seedsOpcionais=false");
+        String cache = verificar(ambiente);
+        LOG.info("SGT_PROD_CONFIG_VALID modalidade=TLS_DIRETO schema=validate seedsOpcionais=false cache={}", cache);
     }
 
-    static void verificar(Environment e) {
+    static String verificar(Environment e) {
         Set<String> invalidas = new LinkedHashSet<>();
         exigir(e, invalidas, "spring.jpa.hibernate.ddl-auto", "validate");
         exigir(e, invalidas, "spring.jpa.generate-ddl", "false");
@@ -52,12 +55,31 @@ public final class VerificadorConfiguracaoProducao implements BeanFactoryPostPro
         String audit = valor(e, "audit.secret");
         if (jwt.length() < 64) invalidas.add("jwt.secret");
         if (audit.length() < 32 || audit.equals(jwt)) invalidas.add("audit.secret");
-        String redis = valor(e, "spring.data.redis.password");
-        if (redis.isBlank() || redis.equals("sgt-local-redis")) invalidas.add("spring.data.redis.password");
+        // Mesmo critério de caixa de @ConditionalOnProperty, sem aceitar espaços
+        // que deixariam a configuração tipada do Redis fora do contexto.
+        String cache = valorBruto(e, "spring.cache.type").toLowerCase(Locale.ROOT);
+        if ("redis".equals(cache)) {
+            String redis = valor(e, "spring.data.redis.password");
+            if (redis.isBlank() || redis.equals("sgt-local-redis")) invalidas.add("spring.data.redis.password");
+            if (urlRedisInformada(e)) invalidas.add("spring.data.redis.url");
+        } else if (!"none".equals(cache)) {
+            invalidas.add("spring.cache.type");
+        }
         if (!invalidas.isEmpty()) {
             // Apenas nomes de propriedades fixos; nunca valores, URLs, causas de
             // parse contendo a entrada, senhas ou chaves na mensagem de startup.
             throw new IllegalStateException("SGT_PROD_CONFIG_INVALID: " + String.join(", ", invalidas));
+        }
+        return cache;
+    }
+
+    private static boolean urlRedisInformada(Environment e) {
+        // Os campos separados são a configuração produtiva suportada; o Boot
+        // pode priorizar a URL. Use a mesma resolução de propriedades do Boot.
+        try {
+            return Binder.get(e).bind("spring.data.redis.url", String.class).isBound();
+        } catch (BindException | IllegalArgumentException semDetalhes) {
+            return true;
         }
     }
 
@@ -66,7 +88,11 @@ public final class VerificadorConfiguracaoProducao implements BeanFactoryPostPro
     }
 
     private static String valor(Environment e, String key) {
-        try { return e.getProperty(key, "").trim(); }
+        return valorBruto(e, key).trim();
+    }
+
+    private static String valorBruto(Environment e, String key) {
+        try { return e.getProperty(key, ""); }
         catch (IllegalArgumentException error) { return ""; }
     }
 

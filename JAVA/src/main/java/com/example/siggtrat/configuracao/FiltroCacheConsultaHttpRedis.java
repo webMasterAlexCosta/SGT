@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.core.Ordered;
@@ -42,6 +43,7 @@ import java.util.stream.Collectors;
  * {@link AspectoInvalidacaoCacheMutacaoApi}.
  */
 @Component
+@ConditionalOnProperty(name = "spring.cache.type", havingValue = "redis", matchIfMissing = true)
 @Order(Ordered.LOWEST_PRECEDENCE - 50)
 public class FiltroCacheConsultaHttpRedis extends OncePerRequestFilter {
 
@@ -102,6 +104,9 @@ public class FiltroCacheConsultaHttpRedis extends OncePerRequestFilter {
                 // O mesmo desvio evita copiar downloads documentais para a heap.
                 || uri.matches("/api/contratos/[^/]+/documentos(?:/.*)?")
                 || uri.matches("/api/pessoas/[^/]+/dados-restritos/?")
+                // Vigência e trilha de usos mudam sem uma mutação da API.
+                || uri.equals("/api/permissoes-excepcionais")
+                || uri.startsWith("/api/permissoes-excepcionais/")
                 // Ocorrências e anexos reconstroem escopo efetivo e revalidam concessões em toda leitura.
                 || uri.equals("/api/ocorrencias")
                 || uri.startsWith("/api/ocorrencias/")
@@ -132,7 +137,11 @@ public class FiltroCacheConsultaHttpRedis extends OncePerRequestFilter {
                 || uri.startsWith("/api/relatorios/exportacoes/")
                 // Mantém também os endpoints de download direto mantidos durante a transição do frontend fora do
                 // cache HTTP. Eles retornam PDF/XLSX por streaming, não JSON.
-                || (uri.startsWith("/api/relatorios/") && uri.endsWith("/exportacao"));
+                || (uri.startsWith("/api/relatorios/") && uri.endsWith("/exportacao"))
+                // A mídia do manual valida o perfil a cada GET; o vídeo é transmitido
+                // em blocos e nunca pode ser envolvido pelo cache de respostas.
+                || uri.equals("/api/manual/midias")
+                || uri.startsWith("/api/manual/midias/");
     }
 
     @Override

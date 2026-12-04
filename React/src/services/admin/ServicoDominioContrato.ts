@@ -139,8 +139,12 @@ export const obterAcoesCicloVida = (contrato: ContractView | null | undefined, p
   return acoes;
 };
 
-export const prepararContratoRascunho = (dados: import('../../contracts/formularios').FormDraft<import('../../contracts/java').ContratoDTO>, gestaoLocalIdForcada: number | string | null = null) => ({
+type DadosFormularioRascunho = Omit<import('../../contracts/formularios').FormDraft<ContratoDTO>, 'version'> & { version?: number | null };
+
+export const prepararContratoRascunho = (dados: DadosFormularioRascunho, gestaoLocalIdForcada: number | string | null = null) => ({
   id: dados?.id ? Number(dados.id) : undefined,
+  ...(dados.id && typeof dados.version === "number" && Number.isSafeInteger(dados.version) && dados.version >= 0
+    ? { versaoEsperada: dados.version } : {}),
   numeroContrato: String(dados?.numeroContrato || "").trim() || null,
   anoContrato: dados?.anoContrato === "" || dados?.anoContrato == null ? null : Number(dados.anoContrato),
   descricao: String(dados?.descricao || "").trim() || null,
@@ -153,5 +157,7 @@ export const prepararContratoRascunho = (dados: import('../../contracts/formular
   dataFim: dados?.dataFim || null,
   efetivoPrevisto: Math.max(0, Number(dados?.efetivoPrevisto || 0)),
   gestaoLocalId: gestaoLocalIdForcada ? Number(gestaoLocalIdForcada) : (dados?.gestaoLocalId ? Number(dados.gestaoLocalId) : null),
-  matriculaVinculoObrigatoria: Boolean(dados?.matriculaVinculoObrigatoria),
+  // O formulário não edita a jornada reduzida. Omitir o par preserva a configuração.
+  ...(dados.matriculaVinculoObrigatoria !== undefined
+    ? { matriculaVinculoObrigatoria: dados.matriculaVinculoObrigatoria } : {}),
 });

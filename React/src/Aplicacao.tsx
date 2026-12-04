@@ -67,6 +67,7 @@ import { PaginaManutencao } from "./core/ui/PaginaManutencao";
 import { ProvedorExportacaoRelatorio } from "./core/exportacao/context";
 import { ProvedorConfirmacaoSenhaHttp } from "./core/security/ProvedorConfirmacaoSenhaHttp.tsx";
 import { AcessoNegado } from "./core/security/AcessoNegado.tsx";
+import { perfilDoManual, ROTA_MANUAL } from "./modules/manual/acessoManual";
 
 import estilos from "./Aplicacao.module.css";
 
@@ -90,6 +91,7 @@ const PaginaPerfil = lazy(() =>
     default: m.PaginaPerfil,
   })),
 );
+const PaginaManual = lazy(() => import("./modules/manual/PaginaManual"));
 const PaginaPessoasVinculos = lazy(() =>
   import("./modules/rh/pages/PaginaPessoasVinculos/index.tsx").then((m) => ({
     default: m.PaginaPessoasVinculos,
@@ -199,6 +201,7 @@ const LayoutAplicacao = () => {
   usePulsoAtividade(user, atualizarInformacoesSessao);
 
   const permissoes = useMemo(() => ({
+    manual: Boolean(perfilDoManual(user)),
     painel: podeAcessarPainelGerencial(user),
     relatorios: podeAcessarRelatorios(user),
     relatoriosAdministrativos: podeAcessarRelatoriosAdministrativos(user),
@@ -343,6 +346,7 @@ const LayoutAplicacao = () => {
               <Routes>
                 <Route path="/" element={<Navigate to={rotaInicial} replace />} />
                 <Route path="/perfil" element={<PaginaPerfil />} />
+                <Route path={ROTA_MANUAL} element={permissoes.manual ? <PaginaManual usuario={user} /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
 
                 <Route path="/painel" element={permissoes.painel ? <Painel onNavigate={lidarComNavegacao} /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
                 <Route path="/frequencia" element={permissoes.frequencia ? <PaginaFrequencia /> : <AcessoNegado rotaRetorno={rotaInicial} />} />

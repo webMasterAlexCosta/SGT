@@ -1,14 +1,37 @@
 import type { useLogicaFrequencia } from '../useLogicaFrequencia';
 type FrequencyModel = ReturnType<typeof useLogicaFrequencia>;
-import React, { useState, useEffect, useRef, memo } from "react";
+import React, { useState, useEffect, useMemo, useRef, memo } from "react";
 import { Filter, Search, ChevronDown, X } from "lucide-react";
 import estilos from "../index.module.css";
+
+const chaveNomeLotacao = (nome: string | null) => nome?.trim().toLocaleLowerCase("pt-BR") || "";
+
+interface FiltrosFrequenciaProps {
+  eGestorOperacional: FrequencyModel['auth']['eGestorOperacional'];
+  eGestorGestaoLocal: FrequencyModel['auth']['eGestorGestaoLocal'];
+  mostrarFiltrosOrganizacionais: FrequencyModel['filtros']['mostrarFiltrosOrganizacionais'];
+  listaDeContratos?: FrequencyModel['filtros']['contratosBaixados'];
+  listaDeLotacoesDisponiveis?: FrequencyModel['filtros']['listaLotacoesVisiveisAoUsuario'];
+  listaDeTurnosDisponiveis?: FrequencyModel['filtros']['listaTurnosVisiveisAoUsuario'];
+  contratosSelecionados?: FrequencyModel['filtros']['contratosSelecionadosPeloUsuario'];
+  aoMudarContratos: FrequencyModel['acoes']['setContratosSelecionadosPeloUsuario'];
+  lotacaoSelecionada?: FrequencyModel['filtros']['lotacaoSelecionadaPeloUsuario'];
+  aoMudarLotacao: FrequencyModel['acoes']['selecionarLotacao'];
+  turnoSelecionado?: FrequencyModel['filtros']['turnoSelecionadoPeloUsuario'];
+  aoMudarTurno: FrequencyModel['acoes']['setTurnoSelecionadoPeloUsuario'];
+  termoDeBuscaGlobal?: FrequencyModel['filtros']['termoDeBuscaDigitado'];
+  aoMudarTermoDeBusca: FrequencyModel['acoes']['setTermoDeBuscaDigitado'];
+  aoLimparTodosOsFiltros: FrequencyModel['acoes']['aoRequisitarLimpezaDosFiltros'];
+  escopoBloqueado?: boolean;
+  justificativaRetificacao?: FrequencyModel['filtros']['justificativaRetificacao'];
+  aoMudarJustificativaRetificacao: FrequencyModel['acoes']['setJustificativaRetificacao'];
+}
 
 export const FiltrosFrequencia = memo(
   ({
     eGestorOperacional,
     eGestorGestaoLocal,
-    escoposDoUsuario = [],
+    mostrarFiltrosOrganizacionais,
     listaDeContratos = [],
     listaDeLotacoesDisponiveis = [],
     listaDeTurnosDisponiveis = [],
@@ -24,10 +47,18 @@ export const FiltrosFrequencia = memo(
     escopoBloqueado = false,
     justificativaRetificacao = "",
     aoMudarJustificativaRetificacao,
-  }: { eGestorOperacional: FrequencyModel['auth']['eGestorOperacional']; eGestorGestaoLocal: FrequencyModel['auth']['eGestorGestaoLocal']; escoposDoUsuario?: FrequencyModel['filtros']['escoposLiberadosDoUsuario']; listaDeContratos?: FrequencyModel['filtros']['contratosBaixados']; listaDeLotacoesDisponiveis?: FrequencyModel['filtros']['listaLotacoesVisiveisAoUsuario']; listaDeTurnosDisponiveis?: FrequencyModel['filtros']['listaTurnosVisiveisAoUsuario']; contratosSelecionados?: FrequencyModel['filtros']['contratosSelecionadosPeloUsuario']; aoMudarContratos: FrequencyModel['acoes']['setContratosSelecionadosPeloUsuario']; lotacaoSelecionada?: FrequencyModel['filtros']['lotacaoSelecionadaPeloUsuario']; aoMudarLotacao: FrequencyModel['acoes']['setLotacaoSelecionadaPeloUsuario']; turnoSelecionado?: FrequencyModel['filtros']['turnoSelecionadoPeloUsuario']; aoMudarTurno: FrequencyModel['acoes']['setTurnoSelecionadoPeloUsuario']; termoDeBuscaGlobal?: FrequencyModel['filtros']['termoDeBuscaDigitado']; aoMudarTermoDeBusca: FrequencyModel['acoes']['setTermoDeBuscaDigitado']; aoLimparTodosOsFiltros: FrequencyModel['acoes']['aoRequisitarLimpezaDosFiltros']; escopoBloqueado?: boolean; justificativaRetificacao?: FrequencyModel['filtros']['justificativaRetificacao']; aoMudarJustificativaRetificacao: FrequencyModel['acoes']['setJustificativaRetificacao'] }) => {
+  }: FiltrosFrequenciaProps) => {
     const [buscaEmTempoReal, setBuscaEmTempoReal] = useState(termoDeBuscaGlobal);
     const [dropdownContratoAberto, setDropdownContratoAberto] = useState(false);
     const dropdownRef = useRef<HTMLElementTagNameMap['div'] | null>(null);
+    const quantidadePorNome = useMemo(() => {
+      const quantidades = new Map<string, number>();
+      for (const lotacao of listaDeLotacoesDisponiveis) {
+        const chave = chaveNomeLotacao(lotacao.nome);
+        quantidades.set(chave, (quantidades.get(chave) ?? 0) + 1);
+      }
+      return quantidades;
+    }, [listaDeLotacoesDisponiveis]);
 
     useEffect(() => {
       const aoClicarFora = (event: MouseEvent) => {
@@ -154,25 +185,23 @@ export const FiltrosFrequencia = memo(
                   )}
                 </div>
 
-                {(eGestorOperacional || escoposDoUsuario.length > 0) && (
+                {mostrarFiltrosOrganizacionais && (
                   <>
                     <div className={estilos.colunaFiltro3}>
                       <select
                         aria-label="Lotação"
                         value={lotacaoSelecionada}
                         disabled={escopoBloqueado}
-                        onChange={(e) => {
-                          aoMudarLotacao(e.target.value);
-                          aoMudarTurno("");
-                        }}
+                        onChange={(e) => aoMudarLotacao(e.target.value)}
                         className={estilos.entradaSelecao}
                       >
                         <option value="">-- Selecione a Lotação --</option>
-                        {listaDeLotacoesDisponiveis.map((lotacao) => (
-                          <option key={lotacao.id} value={(lotacao.id) ?? undefined}>
-                            {lotacao.nome || lotacao.nome}
-                          </option>
-                        ))}
+                        {listaDeLotacoesDisponiveis.map((lotacao) => {
+                          const nome = lotacao.nome?.trim() || 'Lotação';
+                          const temHomonimas = (quantidadePorNome.get(chaveNomeLotacao(lotacao.nome)) ?? 0) > 1;
+                          const escopo = [lotacao.gestaoLocalNome, lotacao.uf].filter(Boolean).join(', ');
+                          return <option key={lotacao.id} value={lotacao.id ?? undefined}>{temHomonimas && escopo ? `${nome} (${escopo})` : nome}</option>;
+                        })}
                       </select>
                     </div>
                     <div className={estilos.colunaFiltro3}>
@@ -200,7 +229,7 @@ export const FiltrosFrequencia = memo(
                   </>
                 )}
 
-                <div className={eGestorOperacional || escoposDoUsuario.length > 0 ? estilos.colunaFiltro3 : estilos.colunaFiltro9}>
+                <div className={mostrarFiltrosOrganizacionais ? estilos.colunaFiltro3 : estilos.colunaFiltro9}>
                    <div className={estilos.envoltorioEntradaBusca}>
                     <Search className={estilos.iconeBusca} size={16} />
                     <input
@@ -266,13 +295,13 @@ export const FiltrosFrequencia = memo(
           )}
         </div>
 
-        {!eGestorOperacional && escoposDoUsuario.length === 0 && (
+        {!mostrarFiltrosOrganizacionais && (
           <div className={estilos.caixaAviso}>
             Seu usuário não possui nenhum vínculo de gestão cadastrado. Solicite à sua Gestão Local a definição da lotação e do turno.
           </div>
         )}
 
-        {(!lotacaoSelecionada || !turnoSelecionado) && (
+        {mostrarFiltrosOrganizacionais && (!lotacaoSelecionada || !turnoSelecionado) && (
           <div className={estilos.caixaInfo}>
             <Filter size={18} />
             <span>Selecione a <b>Lotação</b> e o <b>Turno</b> acima para carregar o quadro completo de frequência.</span>

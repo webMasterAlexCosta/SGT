@@ -4,7 +4,7 @@ Este procedimento prepara uma instalação **nova**, sem importar acervo. Os ens
 
 ## Pré-requisitos do destino
 
-Registrar a edição e cobertura de segurança do Windows, fornecedor/patch suportado do Java25, PostgreSQL18.6 e clientes `psql`, `pg_dump`, `pg_restore`18.6 no PATH. O suporte auxiliar exige Python3.11+ padrão; o aplicativo usa Java. Definir um serviço Redis compatível, privado e autenticado no destino; o ensaio Valkey em Linux não certifica sua instalação Windows. Não instalar substitutos, containers, serviço, regras de firewall ou confiança em certificados automaticamente.
+Registrar a edição e cobertura de segurança do Windows, fornecedor/patch suportado do Java25, PostgreSQL18.6 e clientes `psql`, `pg_dump`, `pg_restore`18.6 no PATH. O suporte auxiliar exige Python3.11+ padrão; o aplicativo usa Java. Somente se habilitar `CACHE_TYPE=redis`, defina um serviço Redis compatível, privado e autenticado no destino; o ensaio isolado em Linux não certifica sua instalação Windows. Não instalar substitutos, containers, serviço, regras de firewall ou confiança em certificados automaticamente.
 
 Usar conta de serviço dedicada, banco próprio novo e role limitada, sem superuser, CREATEDB, CREATEROLE, REPLICATION, BYPASSRLS ou memberships. Um administrador de infraestrutura cria somente role/banco e concede o ownership necessário. Todo schema de domínio vem do Hibernate/JPA. Não usar `postgres` para executar o SGT. Não apontar para banco operacional ou compartilhado para experimentar o procedimento.
 
@@ -14,11 +14,21 @@ Modalidade inicial: HTTPS direto no Tomcat do JAR. Configurar DNS/hostname, cert
 
 Conferir o SHA256 do JAR contra o manifesto entregue e um registro confiável externo ao próprio arquivo. Preservar o pacote anterior antes de qualquer substituição. Manter configuração, PKCS12, chaves e backups fora do repositório, do webroot e de `uploads`.
 
-Copiar `producao.properties.example` para um arquivo privado, preencher todos os campos vazios e caminhos reais. Caminhos em `.properties` devem usar `/` no Windows ou escapes próprios do formato; nunca colar senhas numa linha de comando, histórico de terminal, Git ou recibo. Gerar chaves JWT/auditoria diferentes, criptograficamente aleatórias; não reutilizar valores de testes. Chave de auditoria e arquivos históricos precisam permanecer juntos na recuperação.
+Copiar `producao.properties.example` para um arquivo privado, preencher os campos obrigatórios e os caminhos reais. Campos de funcionalidades desativadas, incluindo a senha do Redis, ficam vazios ou ausentes. Caminhos em `.properties` devem usar `/` no Windows ou escapes próprios do formato; nunca colar senhas numa linha de comando, histórico de terminal, Git ou recibo. Gerar chaves JWT/auditoria diferentes, criptograficamente aleatórias; não reutilizar valores de testes. Chave de auditoria e arquivos históricos precisam permanecer juntos na recuperação.
 
 Restringir a ACL do arquivo e diretório à conta responsável, SYSTEM e Administradores. Conferir com `Get-Acl`; o launcher recusa Allow para outras identidades. Não remover proteções de diretórios anteriores para fazer o check passar. Preencher `sgt.admin.username`, `sgt.admin.matricula`, `sgt.admin.email` e `sgt.admin.password` com a identidade nominal do responsável inicial; não usar as contas do seed de desenvolvimento.
 
 `SSL_ENABLED=true`, origens HTTPS explícitas e cargas opcionais `APP_SEED_*=false`. O perfilprod exige `ddl-auto=validate`, `generate-ddl=false`, init SQL `never`, SQL e bind OFF. E-mail está desativado no exemplo: ativar exige servidor/credenciais e teste real de entrega. O exemplo não fornece credenciais utilizáveis. O arquivo de configuração é passado explicitamente por `--env-file` e importação Spring, sem depender de `.env` no diretório corrente.
+
+## Cache Redis
+
+Na instalação inicial, mantenha `CACHE_TYPE=none` (também é o padrão do perfil `prod`). Não instale Redis nem informe `REDIS_PASSWORD` para iniciar nesse modo. O SGT não abre conexões com Redis nem registra o filtro HTTP de cache; as consultas usam o PostgreSQL como fonte de verdade. Os caches persistidos no próprio PostgreSQL mantêm seu comportamento. Não há ativação automática por data.
+
+O log de partida `SGT_PROD_CONFIG_VALID` indica `cache=none` ou `cache=redis` sem mostrar credenciais. No endpoint administrativo `GET /api/cache/status`, o modo desligado aparece com `redisConfigurado=false`, `conectado=false`, lista de caches vazia, sem ping e sem erro. Uma consulta normalmente elegível não devolve `X-SGT-Cache` nesse modo.
+
+Para ativar depois, reserve uma instância ou base Redis exclusiva, configure host, porta, base, senha própria e TLS conforme a infraestrutura aprovada, defina `CACHE_TYPE=redis` na configuração privada e reinicie o mesmo JAR. Use `REDIS_HOST`, `REDIS_PORT`, `REDIS_DATABASE` e `REDIS_PASSWORD` separadamente. Remova `spring.data.redis.url` (inclusive a variável `SPRING_DATA_REDIS_URL`): no perfil `prod` com Redis ativo, o SGT recusa essa propriedade mesmo com valor vazio ou em branco, para não permitir que ela prevaleça sobre a senha validada. O mesmo perfil recusa senha ausente, vazia ou a padrão de desenvolvimento quando Redis é selecionado. Não use valores fictícios para passar no check. `REDIS_HTTP_GET_ENABLED=false` desliga apenas o cache de respostas HTTP no modo Redis, não o cache interno de consultas.
+
+Antes de liberar a ativação, confirme `PONG` no diagnóstico, `MISS` seguido de `HIT` no mesmo GET elegível e sessão quando o cache HTTP estiver ligado, atualização após alteração confirmada e funcionamento com Redis temporariamente indisponível. Redis indisponível no modo ligado aparece com `redisConfigurado=true` e `conectado=false`. Para voltar ao modo inicial, configure `CACHE_TYPE=none` e reinicie. A troca de modo não altera o schema nem copia dados do Redis para o PostgreSQL. Não limpe caches de terceiros nem reutilize chaves de uma instalação diferente.
 
 ## Primeira instalação, sem dados
 
@@ -67,7 +77,7 @@ A operação verifica primeiro todos os hashes, recusa destino não vazio ou igu
 
 Se os dados já foram restaurados exatamente e houve falha posterior na publicação dos arquivos, a retomada explícita `--resume-files-only` reconfere manifesto/banco e completa somente arquivos; não reaplica SQL. Não usar essa opção para ocultar divergência. Alteração legítima do banco impede essa retomada.
 
-Após sucesso, usar as chaves/certificados recuperados, um namespace de cache novo isolado e validar TLS, login, permissões, anexos e cadeia de auditoria. Reconciliar o resultado com o manifesto. Não apontar a aplicação para o destino antigo por conveniência.
+Após sucesso, usar as chaves/certificados recuperados e manter o cache desligado, ou usar uma instância/base Redis isolada se o modo Redis estiver aprovado. Validar TLS, login, permissões, anexos e cadeia de auditoria. Reconciliar o resultado com o manifesto. Não apontar a aplicação para o destino antigo por conveniência.
 
 ## Atualização e reversão
 

@@ -160,43 +160,6 @@
 .gestaoLocalFixa strong { color: var(--correios-blue); font-size: 0.9rem; }
 .gestaoLocalFixa small { color: var(--c-ardosia-500); font-size: 0.7rem; }
 
-.controleStatus {
-  display: flex;
-  align-items: center;
-  gap: 0.72rem;
-  padding: 0.75rem;
-  border: 1px solid var(--c-ardosia-200);
-  border-radius: 0.68rem;
-  cursor: pointer;
-}
-.controleStatus > input { position: absolute; opacity: 0; pointer-events: none; }
-.controleStatus > span:last-child { display: flex; flex-direction: column; gap: 0.12rem; }
-.controleStatus strong { color: var(--c-ardosia-700); font-size: 0.79rem; }
-.controleStatus small { color: var(--c-ardosia-500); font-size: 0.68rem; }
-
-.trilhoStatus {
-  position: relative;
-  width: 2.65rem;
-  height: 1.45rem;
-  flex: 0 0 auto;
-  border-radius: 999px;
-  background: var(--c-ardosia-300);
-  transition: background-color 160ms ease;
-}
-.trilhoStatus > span {
-  position: absolute;
-  top: 0.2rem;
-  left: 0.2rem;
-  width: 1.05rem;
-  height: 1.05rem;
-  border-radius: 50%;
-  background: var(--cor-neutra-0);
-  box-shadow: 0 2px 5px rgba(15, 23, 42, 0.18);
-  transition: transform 160ms ease;
-}
-.controleStatus > input:checked + .trilhoStatus { background: var(--c-sucesso); }
-.controleStatus > input:checked + .trilhoStatus > span { transform: translateX(1.2rem); }
-
 .rodapeModal {
   display: flex;
   align-items: center;
@@ -233,7 +196,8 @@
 }
 .botaoSalvar:hover:not(:disabled) { background: var(--correios-yellow-hover); }
 .botaoCancelar:disabled,
-.botaoSalvar:disabled { opacity: 0.6; cursor: wait; }
+.botaoSalvar:disabled { opacity: 0.6; cursor: not-allowed; }
+.formularioContrato[aria-busy="true"] :is(.botaoCancelar, .botaoSalvar):disabled { cursor: wait; }
 
 @keyframes surgir { from { opacity: 0; } }
 @keyframes ampliar { from { opacity: 0; transform: translateY(8px) scale(0.985); } }

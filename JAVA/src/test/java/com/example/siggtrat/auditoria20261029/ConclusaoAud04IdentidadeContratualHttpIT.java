@@ -52,12 +52,13 @@ class ConclusaoAud04IdentidadeContratualHttpIT extends ContratosHttpBase {
     void rascunhoNaoAssumeIdentificadorHistoricoDeOutroContrato() throws Exception {
         Preparado f = corrigido();
         String numeroRascunho = "AUD04-RASC-" + UUID.randomUUID().toString().substring(0, 8);
-        long rascunhoId = enviar(f.c().localA, "/api/contratos",
+        var rascunho = enviar(f.c().localA, "/api/contratos",
                 rascunhoComIdentidade(f.c(), numeroRascunho, f.anoAnterior()), 201,
-                "CON002 rascunho recebe identidade ainda livre").path("id").asLong();
+                "CON002 rascunho recebe identidade ainda livre");
+        long rascunhoId = rascunho.path("id").asLong();
         String identidadePersistidaAntes = numeroAtual(rascunhoId);
         executar(f.c().localA, put(base(rascunhoId)).contentType(MediaType.APPLICATION_JSON)
-                .content(json(rascunhoComIdentidade(f.c(), f.numeroAnterior(), f.anoAnterior()))), 409,
+                .content(json(edicaoRascunho(rascunhoComIdentidade(f.c(), f.numeroAnterior(), f.anoAnterior()), rascunho))), 409,
                 "AUD04 atualização do rascunho respeita a reserva histórica de outro contrato");
         assertThat(numeroAtual(rascunhoId)).isEqualTo(identidadePersistidaAntes);
         assertThat(numeroAtual(f.n().id())).isEqualTo(f.numeroNovo());
@@ -134,13 +135,14 @@ class ConclusaoAud04IdentidadeContratualHttpIT extends ContratosHttpBase {
         Cenario c = criarCenarioPersistido();
         String numero = "AUD04-LIVRE-" + UUID.randomUUID().toString().substring(0, 8);
         int ano = RelogioSistema.hoje().getYear();
-        long id = enviar(c.localA, "/api/contratos", rascunhoComIdentidade(c, numero, ano), 201,
-                "CON002 rascunho ainda sem fato publicado").path("id").asLong();
+        var rascunho = enviar(c.localA, "/api/contratos", rascunhoComIdentidade(c, numero, ano), 201,
+                "CON002 rascunho ainda sem fato publicado");
+        long id = rascunho.path("id").asLong();
         if (descartar) {
             executar(c.localA, delete(base(id)), 204, "CON004 descarte permitido de rascunho sem história");
         } else {
             executar(c.localA, put(base(id)).contentType(MediaType.APPLICATION_JSON)
-                    .content(json(rascunhoComIdentidade(c, numero + "-NOVO", ano))), 200,
+                    .content(json(edicaoRascunho(rascunhoComIdentidade(c, numero + "-NOVO", ano), rascunho))), 200,
                     "CON002 correção livre anterior à publicação");
         }
         long novo = enviar(c.localA, "/api/contratos", rascunhoComIdentidade(c, numero, ano), 201,

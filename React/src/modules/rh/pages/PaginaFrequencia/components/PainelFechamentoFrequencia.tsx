@@ -44,7 +44,7 @@ export const PainelFechamentoFrequencia = ({
       </div>
 
       {!filtrosProntos ? (
-        <div className={estilos.aviso}>Selecione lotação e turno para consultar ou iniciar um fechamento.</div>
+        <div className={estilos.aviso}>{dataValida ? "Selecione lotação e turno para consultar ou iniciar um fechamento." : "Informe uma data válida, lotação e turno para consultar um fechamento."}</div>
       ) : erro ? (
         <div className={estilos.erro} role="alert">{erro}</div>
       ) : fechamento ? (
@@ -82,7 +82,7 @@ export const PainelFechamentoFrequencia = ({
         </>
       ) : (
         <div className={estilos.estadoVazio}>
-          <span>Nenhum fechamento atual encontrado para o recorte selecionado.</span>
+          <span role={carregando ? 'status' : undefined}>{carregando ? 'Consultando o fechamento…' : 'Nenhum fechamento atual encontrado para o recorte selecionado.'}</span>
           {podeGerenciar && (
             <button type="button" className={estilos.botaoPrimario} onClick={aoCriar} disabled={!dataValida || possuiRascunhos || carregando}>
               <ShieldCheck size={16} aria-hidden="true" /> Iniciar fechamento

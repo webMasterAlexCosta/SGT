@@ -53,6 +53,14 @@ abstract class ContratosHttpBase extends AuditoriaHttpSuporte {
                 "nomeFantasiaEmpresa", "Original", "dataInicio", inicio, "dataFim", fim, "efetivoPrevisto", total);
     }
 
+    protected Map<String, Object> edicaoRascunho(Map<String, Object> corpo, JsonNode leitura) {
+        var versao = leitura.path("version");
+        if (!versao.isIntegralNumber()) throw new AssertionError("A leitura deve informar a versão do rascunho.");
+        var edicao = new LinkedHashMap<>(corpo);
+        edicao.put("versaoEsperada", versao.longValue());
+        return edicao;
+    }
+
     protected Map<String, Object> composicao(Cenario c, long cargoId, int quantidade) {
         return mapa("lotacaoId", c.lotacaoA.getId(), "jornadaId", c.jornadaA.getId(),
                 "cargoId", cargoId, "efetivoPrevisto", quantidade);

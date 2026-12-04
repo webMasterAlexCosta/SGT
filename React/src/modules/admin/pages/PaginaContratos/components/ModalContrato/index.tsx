@@ -12,14 +12,17 @@ export const ModalContrato = ({
   acessoGlobal,
   gestaoLocalDoUsuario,
   salvando,
+  edicaoDesatualizada = false,
   aoAlterarCampo,
   aoFechar,
   aoSalvar,
-}: { aberto: (boolean); dadosFormulario: import("../../../../../../contracts/contratos").ContractForm; gestoesLocais: (import("../../../../../../contracts/opcoes-apresentacao").LocalManagementView[]); tiposContratacao?: (import("../../../../../../contracts/catalogos").CatalogDto<"/tipos-contratacao">[]); acessoGlobal: (boolean); gestaoLocalDoUsuario: ({ id: number | null; nome: string | null; uf: string | null; superintendenciaNome: string | null; }); salvando: (boolean); aoAlterarCampo: (campo: string, valor: string | number | boolean) => void; aoFechar: (() => void); aoSalvar: React.FormEventHandler<HTMLFormElement> }) => {
+}: { aberto: (boolean); dadosFormulario: import("../../../../../../contracts/contratos").ContractForm; gestoesLocais: (import("../../../../../../contracts/opcoes-apresentacao").LocalManagementView[]); tiposContratacao?: (import("../../../../../../contracts/catalogos").CatalogDto<"/tipos-contratacao">[]); acessoGlobal: (boolean); gestaoLocalDoUsuario: ({ id: number | null; nome: string | null; uf: string | null; superintendenciaNome: string | null; }); salvando: (boolean); edicaoDesatualizada?: boolean; aoAlterarCampo: (campo: string, valor: string | number | boolean | null) => void; aoFechar: (() => void); aoSalvar: React.FormEventHandler<HTMLFormElement> }) => {
   const referenciaModal = useDialogoAcessivel({ aberto, aoFechar, bloquearFechamento: Boolean(salvando) });
   if (!aberto) return null;
 
   const estaEditando = Boolean(dadosFormulario.id);
+  const regraMatricula = dadosFormulario.matriculaVinculoObrigatoria == null
+    ? "HERDAR" : dadosFormulario.matriculaVinculoObrigatoria ? "EXIGIR" : "NAO_EXIGIR";
 
   return (
     <div className={estilos.sobreposicaoModal} onMouseDown={(e) => e.target === e.currentTarget && !salvando && aoFechar()} role="presentation">
@@ -32,11 +35,16 @@ export const ModalContrato = ({
           <button type="button" className={estilos.botaoFechar} onClick={aoFechar} disabled={salvando} aria-label="Fechar formulário"><X size={20} /></button>
         </header>
 
-        <form className={estilos.formularioContrato} onSubmit={aoSalvar}>
+        <form className={estilos.formularioContrato} onSubmit={aoSalvar} aria-busy={salvando}>
           <div className={estilos.avisoRascunho}>
             <ShieldCheck size={18} />
             <span>Este formulário edita somente <strong>RASCUNHO</strong>. Após a publicação, alterações devem ocorrer por eventos negociais auditáveis.</span>
           </div>
+          {edicaoDesatualizada && (
+            <div className={estilos.avisoRascunho} role="alert">
+              <span><strong>Uma versão mais recente foi salva.</strong> Suas alterações continuam neste formulário e não foram gravadas. Copie o que quiser reaproveitar antes de fechar e reabrir o rascunho.</span>
+            </div>
+          )}
 
           <div className={estilos.secaoFormulario}>
             <div className={estilos.tituloSecao}><Building2 size={17} /><span>Responsabilidade organizacional</span></div>
@@ -86,17 +94,22 @@ export const ModalContrato = ({
             <div className={estilos.gradeFormulario}>
               <label className={estilos.grupoCampo}><span>Data de início</span><input type="date" value={dadosFormulario.dataInicio} onChange={(e) => aoAlterarCampo("dataInicio", e.target.value)} /></label>
               <label className={estilos.grupoCampo}><span>Data de término</span><input type="date" value={dadosFormulario.dataFim} min={dadosFormulario.dataInicio || undefined} onChange={(e) => aoAlterarCampo("dataFim", e.target.value)} /></label>
-              <label className={`${estilos.controleStatus} ${estilos.campoLarguraTotal}`}>
-                <input type="checkbox" checked={Boolean(dadosFormulario.matriculaVinculoObrigatoria)} onChange={(e) => aoAlterarCampo("matriculaVinculoObrigatoria", e.target.checked)} />
-                <span className={estilos.trilhoStatus}><span /></span>
-                <span><strong>Exigir matrícula no vínculo</strong><small>Define se o vínculo contratual do colaborador exige matrícula específica.</small></span>
+              <label className={`${estilos.grupoCampo} ${estilos.campoLarguraTotal}`}>
+                <span>Matrícula no vínculo</span>
+                <select value={regraMatricula} onChange={(e) => aoAlterarCampo("matriculaVinculoObrigatoria",
+                  e.target.value === "HERDAR" ? null : e.target.value === "EXIGIR")}>
+                  <option value="HERDAR">Seguir o tipo de contratação</option>
+                  <option value="EXIGIR">Exigir matrícula</option>
+                  <option value="NAO_EXIGIR">Não exigir matrícula</option>
+                </select>
+                <small>Aplica-se ao vínculo contratual do colaborador.</small>
               </label>
             </div>
           </div>
 
           <footer className={estilos.rodapeModal}>
             <button type="button" className={estilos.botaoCancelar} onClick={aoFechar} disabled={salvando}>Cancelar</button>
-            <button type="submit" className={estilos.botaoSalvar} disabled={salvando}><Save size={17} />{salvando ? "Salvando..." : estaEditando ? "Salvar rascunho" : "Criar rascunho"}</button>
+            <button type="submit" className={estilos.botaoSalvar} disabled={salvando || edicaoDesatualizada}><Save size={17} />{salvando ? "Salvando..." : estaEditando ? "Salvar rascunho" : "Criar rascunho"}</button>
           </footer>
         </form>
       </section>

@@ -1,1 +1,2 @@
 org.springframework.boot.EnvironmentPostProcessor=com.example.siggtrat.configuracao.demonstracao.SelecaoBancoDemonstracaoRj
+org.springframework.boot.autoconfigure.AutoConfigurationImportFilter=com.example.siggtrat.configuracao.RedisSomenteComCacheAtivo

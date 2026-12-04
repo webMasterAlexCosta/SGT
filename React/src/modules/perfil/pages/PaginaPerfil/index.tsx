@@ -1,5 +1,5 @@
 import { observarFalha } from '../../../../core/http/falhaObservada';
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useId } from "react";
 import { SENHA_MINIMA_UI, SENHA_MAXIMA_UI } from "../../../../core/security/politicaSenha.ts";
 import { useLocation } from "react-router-dom";
 import {
@@ -31,6 +31,7 @@ import { ModalSegurancaSegundoFator } from "../../components/ModalSegurancaSegun
 import { notificar } from "../../../../core/events";
 import { CONFIG } from "../../../../core/config";
 import { rotuloPerfil } from "../../../../core/security/roles";
+import { carregarImagemParaRecorte } from "./imagemParaRecorte";
 import estilos from "./index.module.css";
 
 const obterContexto2D = (canvas: HTMLCanvasElement): CanvasRenderingContext2D => {
@@ -38,6 +39,19 @@ const obterContexto2D = (canvas: HTMLCanvasElement): CanvasRenderingContext2D =>
   if (!contexto) throw new TypeError('Contexto gráfico indisponível para processar a imagem.');
   return contexto;
 };
+
+interface PoliticaDaCamera {
+  allowsFeature(recurso: 'camera'): boolean;
+}
+
+function politicaBloqueiaCamera(): boolean {
+  const alvo = document as Document & {
+    permissionsPolicy?: PoliticaDaCamera;
+    featurePolicy?: PoliticaDaCamera;
+  };
+  const politica = alvo.permissionsPolicy ?? alvo.featurePolicy;
+  return politica?.allowsFeature?.('camera') === false;
+}
 
 export const PaginaPerfil = () => {
   const { user, atualizarPerfil, atualizarInformacoesSessao, sessionExpiresAtEpochMs } = useAutenticacao();
@@ -84,22 +98,25 @@ export const PaginaPerfil = () => {
     useState(false);
 
   const [modalRecorteAberto, setModalRecorteAberto] = useState(false);
-  const [imagemParaRecortar, setImagemParaRecortar] = useState<(string) | null>(null);
+  const [imagemParaRecortar, setImagemParaRecortar] = useState<HTMLImageElement | null>(null);
   const [zoomRecorte, setZoomRecorte] = useState(1);
   const [posicaoRecorte, setPosicaoRecorte] = useState({ x: 0, y: 0 });
   const [estaArrastando, setEstaArrastando] = useState(false);
   const inicioArraste = useRef({ x: 0, y: 0 });
   const referenciaCanvasRecorte = useRef<HTMLElementTagNameMap['canvas'] | null>(null);
+  const cancelarPreparacaoFoto = useRef<(() => void) | null>(null);
 
   const [cameraAberta, setCameraAberta] = useState(false);
   const [estaAlinhado, setEstaAlinhado] = useState(false);
   const [progressoScan, setProgressoScan] = useState(0);
   const [dicaScan, setDicaScan] = useState("Iniciando câmera...");
   const [modelosCarregados, setModelosCarregados] = useState(false);
+  const idAvisoCamera = useId();
 
   const referenciaVideo = useRef<HTMLElementTagNameMap['video'] | null>(null);
   const referenciaFluxoCamera = useRef<(MediaStream) | null>(null);
   const referenciaAnimacaoQuadro = useRef<(number) | null>(null);
+  const geracaoCaptura = useRef(0);
 
   const lidarComMudancaSenha = useCallback((evento: React.ChangeEvent<HTMLInputElement>) => {
     const { name } = evento.target;
@@ -132,39 +149,63 @@ export const PaginaPerfil = () => {
       .catch(() => {});
   }, [atualizarInformacoesSessao]);
 
-  const lidarComSelecaoArquivo = useCallback((evento: React.ChangeEvent<HTMLInputElement>) => {
-    const arquivo = evento.target.files?.[0];
-    if (arquivo) {
-      const url = URL.createObjectURL(arquivo);
-      setImagemParaRecortar(url);
-      setZoomRecorte(1);
-      setPosicaoRecorte({ x: 0, y: 0 });
-      setModalRecorteAberto(true);
-      if (referenciaArquivoInput.current)
-        referenciaArquivoInput.current.value = "";
-    }
+  const cancelarFotoPendente = useCallback(() => {
+    cancelarPreparacaoFoto.current?.();
+    cancelarPreparacaoFoto.current = null;
   }, []);
+  useEffect(() => cancelarFotoPendente, [cancelarFotoPendente]);
+
+  const fecharRecorte = useCallback(() => {
+    cancelarFotoPendente();
+    setImagemParaRecortar(null);
+    setEstaArrastando(false);
+    setModalRecorteAberto(false);
+  }, [cancelarFotoPendente]);
+
+  const prepararRecorte = useCallback((origem: File | string) => {
+    cancelarFotoPendente();
+    setImagemParaRecortar(null);
+    setZoomRecorte(1);
+    setPosicaoRecorte({ x: 0, y: 0 });
+    setModalRecorteAberto(true);
+    const avisarFalha = () => {
+      fecharRecorte();
+      notificar("error", "Não foi possível abrir a foto. Escolha uma imagem PNG, JPEG ou WebP válida.");
+    };
+    try {
+      cancelarPreparacaoFoto.current = carregarImagemParaRecorte(origem, (imagem) => {
+        cancelarPreparacaoFoto.current = null;
+        setImagemParaRecortar(imagem);
+      }, avisarFalha);
+    } catch {
+      avisarFalha();
+    }
+  }, [cancelarFotoPendente, fecharRecorte]);
+
+  const lidarComSelecaoArquivo = useCallback((evento: React.ChangeEvent<HTMLInputElement>) => {
+    const arquivo = evento.currentTarget.files?.[0];
+    if (!arquivo) return;
+    evento.currentTarget.value = "";
+    prepararRecorte(arquivo);
+  }, [prepararRecorte]);
 
   const desenharPreviaRecorte = useCallback(() => {
     if (!imagemParaRecortar || !referenciaCanvasRecorte.current) return;
     const canvas = referenciaCanvasRecorte.current;
-    const contexto = obterContexto2D(canvas);
-    const imagemMapeada = new Image();
-    imagemMapeada.src = imagemParaRecortar;
-
-    imagemMapeada.onload = () => {
+    try {
+      const contexto = obterContexto2D(canvas);
       contexto.clearRect(0, 0, canvas.width, canvas.height);
       const escalaBase = Math.max(
-        canvas.width / imagemMapeada.width,
-        canvas.height / imagemMapeada.height,
+        canvas.width / imagemParaRecortar.width,
+        canvas.height / imagemParaRecortar.height,
       );
       const escalaFinal = escalaBase * zoomRecorte;
-      const larguraDesejada = imagemMapeada.width * escalaFinal;
-      const alturaDesejada = imagemMapeada.height * escalaFinal;
+      const larguraDesejada = imagemParaRecortar.width * escalaFinal;
+      const alturaDesejada = imagemParaRecortar.height * escalaFinal;
       const posicaoX = (canvas.width - larguraDesejada) / 2 + posicaoRecorte.x;
       const posicaoY = (canvas.height - alturaDesejada) / 2 + posicaoRecorte.y;
       contexto.drawImage(
-        imagemMapeada,
+        imagemParaRecortar,
         posicaoX,
         posicaoY,
         larguraDesejada,
@@ -193,8 +234,11 @@ export const PaginaPerfil = () => {
         Math.PI * 2,
       );
       contexto.stroke();
-    };
-  }, [imagemParaRecortar, zoomRecorte, posicaoRecorte]);
+    } catch {
+      fecharRecorte();
+      notificar("error", "Não foi possível exibir o recorte da foto.");
+    }
+  }, [imagemParaRecortar, zoomRecorte, posicaoRecorte, fecharRecorte]);
 
   useEffect(() => {
     if (modalRecorteAberto) desenharPreviaRecorte();
@@ -221,28 +265,24 @@ export const PaginaPerfil = () => {
   const confirmarRecorteEEnviar = useCallback(() => {
     if (!imagemParaRecortar) return;
     setEnviandoFoto(true);
-    setModalRecorteAberto(false);
-
-    const canvasFinal = document.createElement("canvas");
-    canvasFinal.width = 300;
-    canvasFinal.height = 300;
-    const contextoFinal = obterContexto2D(canvasFinal);
-
-    const imagemMapeada = new Image();
-    imagemMapeada.src = imagemParaRecortar;
-    imagemMapeada.onload = () => {
+    fecharRecorte();
+    try {
+      const canvasFinal = document.createElement("canvas");
+      canvasFinal.width = 300;
+      canvasFinal.height = 300;
+      const contextoFinal = obterContexto2D(canvasFinal);
       const escalaBase = Math.max(
-        300 / imagemMapeada.width,
-        300 / imagemMapeada.height,
+        300 / imagemParaRecortar.width,
+        300 / imagemParaRecortar.height,
       );
       const escalaFinal = escalaBase * zoomRecorte;
-      const larguraDesejada = imagemMapeada.width * escalaFinal;
-      const alturaDesejada = imagemMapeada.height * escalaFinal;
+      const larguraDesejada = imagemParaRecortar.width * escalaFinal;
+      const alturaDesejada = imagemParaRecortar.height * escalaFinal;
       const posicaoX = (300 - larguraDesejada) / 2 + posicaoRecorte.x;
       const posicaoY = (300 - alturaDesejada) / 2 + posicaoRecorte.y;
 
       contextoFinal.drawImage(
-        imagemMapeada,
+        imagemParaRecortar,
         posicaoX,
         posicaoY,
         larguraDesejada,
@@ -252,6 +292,7 @@ export const PaginaPerfil = () => {
       canvasFinal.toBlob(
         async (blob) => {
           if (!blob) {
+            notificar("error", "Não foi possível gerar o recorte da foto.");
             setEnviandoFoto(false);
             return;
           }
@@ -268,7 +309,6 @@ export const PaginaPerfil = () => {
                 "error",
                 `A imagem deve ter no máximo ${CONFIG.UPLOAD_MAX_SIZE_MB}MB.`,
               );
-              setEnviandoFoto(false);
               return;
             }
             const resposta = await ServicoPerfil.enviarAvatar(arquivoBlob);
@@ -287,12 +327,17 @@ export const PaginaPerfil = () => {
         "image/jpeg",
         0.95,
       );
-    };
-  }, [imagemParaRecortar, zoomRecorte, posicaoRecorte, atualizarPerfil, chaveCacheFotoPerfil]);
+    } catch {
+      notificar("error", "Não foi possível gerar o recorte da foto.");
+      setEnviandoFoto(false);
+    }
+  }, [imagemParaRecortar, zoomRecorte, posicaoRecorte, atualizarPerfil, chaveCacheFotoPerfil, fecharRecorte]);
 
   const pararCamera = useCallback(() => {
-    if (referenciaAnimacaoQuadro.current)
-      cancelAnimationFrame(referenciaAnimacaoQuadro.current);
+    geracaoCaptura.current += 1;
+    const quadro = referenciaAnimacaoQuadro.current;
+    referenciaAnimacaoQuadro.current = null;
+    if (quadro !== null) cancelAnimationFrame(quadro);
     if (referenciaFluxoCamera.current) {
       referenciaFluxoCamera.current
         .getTracks()
@@ -327,22 +372,23 @@ export const PaginaPerfil = () => {
       canvas.height,
     );
     const dataUrlDaImagem = canvas.toDataURL("image/jpeg", 1.0);
-    setImagemParaRecortar(dataUrlDaImagem);
-    setZoomRecorte(1);
-    setPosicaoRecorte({ x: 0, y: 0 });
-    setModalRecorteAberto(true);
+    prepararRecorte(dataUrlDaImagem);
     pararCamera();
-  }, [pararCamera]);
+  }, [pararCamera, prepararRecorte]);
 
   // LAZY LOAD DO FACE-API
-  const carregarModelosIA = useCallback(async () => {
+  const carregarModelosIA = useCallback(async (geracao: number) => {
+    if (geracao !== geracaoCaptura.current) return;
     try {
       setDicaScan("A carregar modelos visuais...");
       const faceapi = await import("@vladmandic/face-api");
+      if (geracao !== geracaoCaptura.current) return;
       await faceapi.nets.tinyFaceDetector.loadFromUri("/models");
+      if (geracao !== geracaoCaptura.current) return;
       setModelosCarregados(true);
       setDicaScan("Modelos carregados! Enquadre o rosto no círculo.");
     } catch (erro) {
+      if (geracao !== geracaoCaptura.current) return;
       console.error("Erro na IA:", erro);
       setDicaScan(
         "Falha na IA. Verifique se os modelos estão na pasta public/models.",
@@ -352,6 +398,8 @@ export const PaginaPerfil = () => {
 
   // ===== INICIALIZAÇÃO DA CÂMERA CORRIGIDA =====
   const iniciarCamera = useCallback(async () => {
+    if (politicaBloqueiaCamera()) return;
+    const geracao = ++geracaoCaptura.current;
     try {
       setCameraAberta(true); // Abre o modal primeiro para a UI aparecer
       setDicaScan("Conectando à câmera...");
@@ -368,11 +416,18 @@ export const PaginaPerfil = () => {
           },
         });
       } catch (erroRestricao) {
+        if (geracao !== geracaoCaptura.current) return;
+        // Uma negação de consentimento não é um erro de restrição do vídeo.
+        if (observarFalha(erroRestricao).name !== 'OverconstrainedError') throw erroRestricao;
         console.warn("Restrições ideais não suportadas, tentando fallback...", erroRestricao);
         // TENTATIVA 2: Fallback genérico para qualquer câmera (resolve o erro)
         fluxoCamera = await navigator.mediaDevices.getUserMedia({ video: true });
       }
 
+      if (geracao !== geracaoCaptura.current) {
+        fluxoCamera.getTracks().forEach((track) => track.stop());
+        return;
+      }
       referenciaFluxoCamera.current = fluxoCamera;
       setEstaAlinhado(false);
       setProgressoScan(0);
@@ -380,18 +435,19 @@ export const PaginaPerfil = () => {
       
       // Pequeno timeout para garantir que a tag <video> já foi renderizada no DOM
       setTimeout(() => {
-        if (referenciaVideo.current) {
+        if (geracao === geracaoCaptura.current && referenciaVideo.current) {
           referenciaVideo.current.srcObject = fluxoCamera;
         }
       }, 150);
 
       if (!modelosCarregados) {
-          carregarModelosIA();
+        void carregarModelosIA(geracao);
       } else {
           setDicaScan("Enquadre o rosto no círculo");
       }
       
     } catch (erroOriginal) {
+      if (geracao !== geracaoCaptura.current) return;
       const erro = observarFalha(erroOriginal);
 
       console.error("Erro final ao acessar a câmera:", erroOriginal);
@@ -411,37 +467,51 @@ export const PaginaPerfil = () => {
   }, [modelosCarregados, carregarModelosIA]);
 
   useEffect(() => {
-    if (!cameraAberta || !referenciaVideo.current || !modelosCarregados) return;
+    const video = referenciaVideo.current;
+    if (!cameraAberta || !video || !modelosCarregados) return;
+    const geracao = geracaoCaptura.current;
+    let cicloAtivo = true;
+    let quadroDoCiclo: number | null = null;
     let alinhadoDesde = 0;
     let faceapiModulo: typeof import("@vladmandic/face-api") | null = null;
+    // A importação ou detecção pode retornar depois de fechar ou trocar este vídeo.
+    const cicloVigente = () =>
+      cicloAtivo && geracao === geracaoCaptura.current && video === referenciaVideo.current;
+
+    const agendarQuadro = () => {
+      if (!cicloVigente()) return;
+      quadroDoCiclo = requestAnimationFrame(verificarRosto);
+      referenciaAnimacaoQuadro.current = quadroDoCiclo;
+    };
 
     const verificarRosto = async () => {
-      if (
-        !cameraAberta ||
-        !referenciaVideo.current ||
-        referenciaVideo.current.readyState < 2
-      ) {
-        referenciaAnimacaoQuadro.current =
-          requestAnimationFrame(verificarRosto);
+      if (!cicloVigente()) return;
+      if (referenciaAnimacaoQuadro.current === quadroDoCiclo) referenciaAnimacaoQuadro.current = null;
+      quadroDoCiclo = null;
+      if (video.readyState < 2) {
+        agendarQuadro();
         return;
       }
       try {
         if (!faceapiModulo) {
-          faceapiModulo = await import("@vladmandic/face-api");
+          const modulo = await import("@vladmandic/face-api");
+          if (!cicloVigente()) return;
+          faceapiModulo = modulo;
         }
 
         const deteccao = await faceapiModulo.detectSingleFace(
-          referenciaVideo.current,
+          video,
           new faceapiModulo.TinyFaceDetectorOptions({
             inputSize: 224,
             scoreThreshold: 0.5,
           }),
         );
+        if (!cicloVigente()) return;
 
         if (deteccao) {
           const rostoDetectado = deteccao.box;
-          const larguraVideo = referenciaVideo.current.videoWidth;
-          const alturaVideo = referenciaVideo.current.videoHeight;
+          const larguraVideo = video.videoWidth;
+          const alturaVideo = video.videoHeight;
           const dimensaoMinima = Math.min(larguraVideo, alturaVideo);
           const centroX = larguraVideo / 2;
           const centroY = alturaVideo / 2;
@@ -471,7 +541,7 @@ export const PaginaPerfil = () => {
             );
             setProgressoScan(progressoAtual);
             if (progressoAtual >= 100) {
-              capturarFoto();
+              if (cicloVigente()) capturarFoto();
               return;
             }
           } else {
@@ -489,13 +559,16 @@ export const PaginaPerfil = () => {
           setDicaScan("Nenhum rosto detectado");
         }
       } catch (e) {}
-      referenciaAnimacaoQuadro.current = requestAnimationFrame(verificarRosto);
+      agendarQuadro();
     };
 
-    referenciaAnimacaoQuadro.current = requestAnimationFrame(verificarRosto);
+    agendarQuadro();
     return () => {
-      if (referenciaAnimacaoQuadro.current)
-        cancelAnimationFrame(referenciaAnimacaoQuadro.current);
+      cicloAtivo = false;
+      if (quadroDoCiclo !== null) {
+        cancelAnimationFrame(quadroDoCiclo);
+        if (referenciaAnimacaoQuadro.current === quadroDoCiclo) referenciaAnimacaoQuadro.current = null;
+      }
     };
   }, [cameraAberta, modelosCarregados, capturarFoto]);
 
@@ -557,6 +630,7 @@ export const PaginaPerfil = () => {
   );
 
   if (!user) return null;
+  const cameraBloqueada = politicaBloqueiaCamera();
 
   return (
     <div className={estilos.containerPagina}>
@@ -592,19 +666,24 @@ export const PaginaPerfil = () => {
                   disabled={enviandoFoto}
                   className={estilos.botaoUpload}
                   title="Fazer Upload de Foto"
+                  aria-label="Enviar foto de perfil"
+                  aria-describedby={cameraBloqueada ? idAvisoCamera : undefined}
                   type="button"
                 >
                   <Upload size={16} />
                 </button>
-                <button
-                  onClick={iniciarCamera}
-                  disabled={enviandoFoto}
-                  className={estilos.botaoCamera}
-                  title="Tirar Foto"
-                  type="button"
-                >
-                  <Camera size={16} />
-                </button>
+                {!cameraBloqueada && (
+                  <button
+                    onClick={iniciarCamera}
+                    disabled={enviandoFoto || cameraAberta}
+                    className={estilos.botaoCamera}
+                    title="Tirar Foto"
+                    aria-label="Tirar foto de perfil"
+                    type="button"
+                  >
+                    <Camera size={16} />
+                  </button>
+                )}
               </div>
               <input
                 type="file"
@@ -616,6 +695,11 @@ export const PaginaPerfil = () => {
               />
             </div>
 
+            {cameraBloqueada && (
+              <p id={idAvisoCamera} className={estilos.avisoCamera}>
+                A câmera está bloqueada pela política de segurança. Use Enviar foto de perfil para escolher uma imagem.
+              </p>
+            )}
             <h2 className={estilos.nomeUsuario}>{user?.username || "—"}</h2>
             <div className={estilos.envoltorioPapeis}>
               <span className={estilos.emblemaPapel}>
@@ -813,14 +897,15 @@ export const PaginaPerfil = () => {
         </JanelaModal>
       )}
 
-      {modalRecorteAberto && imagemParaRecortar && (
+      {modalRecorteAberto && (
         <JanelaModal
           isOpen={modalRecorteAberto}
-          onClose={() => setModalRecorteAberto(false)}
+          onClose={fecharRecorte}
           title="Ajustar Foto"
           maxWidth="max-w-md"
         >
-          <div className={estilos.conteudoModalRecorte}>
+          {!imagemParaRecortar && <p className={estilos.textoInstrucaoRecorte} role="status">Preparando a prévia da foto…</p>}
+          {imagemParaRecortar && <div className={estilos.conteudoModalRecorte}>
             <p className={estilos.textoInstrucaoRecorte}>
               <b>Clique e arraste</b> a imagem para centralizar o seu rosto
               dentro do círculo e utilize a barra para ajustar o zoom.
@@ -861,15 +946,10 @@ export const PaginaPerfil = () => {
                 className={`${estilos.iconeDeslizante} ${estilos.iconeDeslizanteAzul}`}
               />
             </div>
-            <div className={estilos.rodapeModalRecorte}>
-              <Botao
-                variant="secondary"
-                onClick={() => setModalRecorteAberto(false)}
-              >
-                Cancelar
-              </Botao>
-              <Botao onClick={confirmarRecorteEEnviar}>Salvar Foto</Botao>
-            </div>
+          </div>}
+          <div className={estilos.rodapeModalRecorte}>
+            <Botao variant="secondary" onClick={fecharRecorte}>Cancelar</Botao>
+            <Botao onClick={confirmarRecorteEEnviar} disabled={!imagemParaRecortar}>Salvar Foto</Botao>
           </div>
         </JanelaModal>
       )}
@@ -987,6 +1067,7 @@ export const PaginaPerfil = () => {
                 onClick={pararCamera}
                 type="button"
                 className={estilos.botaoFecharCamera}
+                aria-label="Fechar captura pela câmera"
               >
                 <X size={18} />
               </button>

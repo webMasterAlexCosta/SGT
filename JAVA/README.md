@@ -4,13 +4,13 @@
 
 > Toolchain atualizada por pedido humano para Node26.13.0/npm12.2.2, Java/release25 e Boot4.1.2. Consulte `../DOCUMENTACAO/CODEX/TOOLCHAIN.md` e o recibo de migração correspondente. Os números, hashes e aprovações de campanhas anteriores abaixo permanecem históricos e não aprovam estes novos bytes.
 
-Esta cópia deriva da baseline **C25-H04**, sob ordem humana de 2026-11-06, com **PostgreSQL Server exatamente18.6**. O identificador Maven recebido continua `0.0.4-operacional-20261101`; a identidade da derivada é dada pelos hashes de fontes, JAR e assets em `SELO_FINAL_BYTES.json`, acompanhado da entrega. Os recibos e a matriz de aceite da campanha identificam o alcance efetivamente homologado e os bloqueios restantes. Build ou teste unitário isolado não representa homologação integral.
+Esta cópia deriva da baseline **C25-H04**, sob ordem humana de 2026-11-06, com **PostgreSQL Server exatamente18.6**. O identificador Maven recebido na baseline era `0.0.4-operacional-20261101`; a identidade da derivada é dada pelos hashes de fontes, JAR e assets em `SELO_FINAL_BYTES.json`, acompanhado da entrega. Os recibos e a matriz de aceite da campanha identificam o alcance efetivamente homologado e os bloqueios restantes. Build ou teste unitário isolado não representa homologação integral.
 
 As correções Java desta derivada abrangem a versão canônica retornada pelas mutações documentais e a seleção de empregados do fechamento, que passa a interromper a avaliação da página quando o bloco está preenchido, conservando os filtros temporais e a verificação de todos os vínculos da mesma Pessoa. A guarda obrigatória `VerificadorAmbientePostgres186` verifica a DataSource real antes da inicialização do schema. O React integrado possui correções de sessão entre abas e intenção/prévia de prorrogação, descritas nos dossiês da entrega.
 
 **Proveniência:** os relatos da distribuição de origem preservados abaixo, inclusive suas contagens de testes e pendências, são históricos. Eles não aprovam os bytes C25-H04 → PostgreSQL18.6 nem substituem a repetição F12 da campanha atual.
 
-Derivação dos bytes Java 0.0.3-operacional-20261101/React 1.4.3-operacional.20261101 da entrega “Remover Governança Financeira”. Par atual: Java 0.0.4-operacional-20261101 e React 1.4.4-operacional.20261101.
+Derivação dos bytes Java 0.0.3-operacional-20261101/React 1.4.3-operacional.20261101 da entrega “Remover Governança Financeira”. Par anterior: Java 0.0.4-operacional-20261101 e React 1.4.4-operacional.20261101. Na edição 1.4.5, Java e React usam o mesmo número de versão.
 
 ## Alterações e preservação
 

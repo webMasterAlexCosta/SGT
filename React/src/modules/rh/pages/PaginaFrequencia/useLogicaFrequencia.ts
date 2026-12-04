@@ -2,23 +2,27 @@ import { mensagemFalha } from "../../../../core/http/mensagemFalha";
 import { observarFalha } from '../../../../core/http/falhaObservada';
 import type * as DTO from '../../../../contracts/java';
 import type { FrequencyRow, FrequencyContext, FrequencyEmployee, PartialAttendanceState, SubmissionProgress, UserFrequencyScope } from '../../../../contracts/frequencia';
+import type { ContractView, LocationView, ShiftSummaryView } from '../../../../contracts/opcoes-apresentacao';
+import type { RequestOptions } from '../../../../core/http/types';
 type QueryOperation = ReturnType<ReturnType<typeof useConsultaVigente>['iniciar']>;
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useDeferredValue } from "react";
 import { useAutenticacao } from "../../../auth/context.tsx";
 import { notificar } from "../../../../core/events.ts";
 import { useConfirmacaoSenha } from "../../../../core/security/useConfirmacaoSenha.tsx";
 import { useConsultaVigente } from "../../../../core/hooks/useConsultaVigente.ts";
-import { obterGeracaoSessao, criarErroSessaoObsoleta } from "../../../../core/security/geracaoSessao.ts";
+import { obterGeracaoSessao, criarErroSessaoObsoleta, sessaoAtual } from "../../../../core/security/geracaoSessao.ts";
 import { CONFIG } from "../../../../core/config.ts";
 import { obterDataNoFusoNegocio, interpretarDataHoraNoFusoNegocio } from "../../../../core/formatters/dataHoraNegocio.ts";
 import {
   eAdministradorTecnico,
   eGestaoLocal,
-  eSuperintendencia,
   eUsuarioOperacional,
   podeAcessarFrequenciaDiaria,
+  podeVisualizarFrequencia,
 } from "../../../../core/security/roles.ts";
+import { ServicoContrato } from "../../../../services/admin/ServicoContrato.ts";
 import { ServicoJornada } from "../../../../services/admin/ServicoJornada.ts";
+import { ServicoLotacao } from "../../../../services/admin/ServicoLotacao.ts";
 import { ServicoEmpregado } from "../../../../services/rh/ServicoEmpregado.ts";
 import { ServicoOcorrencia } from "../../../../services/rh/ServicoOcorrencia.ts";
 import { ServicoVinculoContratual } from "../../../../services/rh/ServicoVinculoContratual.ts";
@@ -46,10 +50,58 @@ const TAMANHO_PAGINA_GRADE = 5;
 
 const extrairMensagemErro = mensagemFalha;
 
+interface CatalogoFrequencia {
+  lotacoes: LocationView[];
+  contratos: ContractView[];
+}
+
+interface CatalogoSessaoFrequencia extends CatalogoFrequencia {
+  chaveSessao: string;
+  jornadas: DTO.JornadaDTO[];
+}
+
+interface LotacaoFrequencia {
+  id: string | number | null;
+  nome: string | null;
+  turnos: ShiftSummaryView[] | null;
+  gestaoLocalNome?: string | null;
+  uf?: string | null;
+}
+
+type ResultadoFechamento =
+  | { recorte: string; etapa: "consultando" }
+  | { recorte: string; etapa: "pronto"; fechamento: DTO.FechamentoFrequenciaDTO | null }
+  | { recorte: string; etapa: "falha"; mensagem: string };
+
+interface FechamentoExibido {
+  recorte: string;
+  geracaoSessao: number;
+  podeGerenciar: boolean;
+  fechamento: DTO.FechamentoFrequenciaDTO | null;
+}
+
+type ValidadeDataFrequencia = { valid: true; reason: "" } | { valid: false; reason: "invalid" | "future" };
+
+const CATALOGO_VAZIO: CatalogoSessaoFrequencia = { chaveSessao: "", lotacoes: [], contratos: [], jornadas: [] };
+
+async function listarCatalogoConsultaFrequencia(opcoes: RequestOptions): Promise<CatalogoFrequencia> {
+  const [lotacoes, contratos] = await Promise.all([
+    ServicoLotacao.listarTodos({ size: CONFIG.PAGINATION_MAX_SIZE }, opcoes),
+    ServicoContrato.listarTodos(opcoes),
+  ]);
+  return { lotacoes, contratos };
+}
+
 const numeroPositivoOuNulo = (valor: (string)) => {
   const numero = Number(valor);
   return Number.isFinite(numero) && numero > 0 ? numero : null;
 };
+
+function interpretarDiaCivil(valor: string | null): Date | null {
+  if (!valor || !/^\d{4}-\d{2}-\d{2}$/.test(valor)) return null;
+  const dia = new Date(`${valor}T12:00:00Z`);
+  return Number.isFinite(dia.getTime()) && dia.toISOString().slice(0, 10) === valor ? dia : null;
+}
 
 export const useLogicaFrequencia = () => {
   const { user, atualizarPerfil } = useAutenticacao();
@@ -58,8 +110,12 @@ export const useLogicaFrequencia = () => {
   const isAdmin = useMemo(() => eAdministradorTecnico(user), [user]);
   // Nome mantido apenas para compatibilidade de props visuais da tela.
   const eGestorOperacional = eGestorGestaoLocal;
-  const possuiEscopoGerencial = eGestorGestaoLocal || eSuperintendencia(user);
+  const podeConsultarFrequencias = podeVisualizarFrequencia(user);
   const podeRealizarFrequencias = useMemo(() => podeAcessarFrequenciaDiaria(user), [user]);
+  const somenteConsultaGerencial = podeConsultarFrequencias && !podeRealizarFrequencias;
+  const usaCatalogoOrganizacional = eGestorGestaoLocal || somenteConsultaGerencial;
+  const geracaoSessao = obterGeracaoSessao();
+  const chaveSessao = JSON.stringify([user?.id, user?.perfil, user?.autoridade, user?.superintendenciaId, user?.gestaoLocalId, geracaoSessao]);
   const { confirmarComSenha, ModalConfirmacao } = useConfirmacaoSenha();
 
   const rascunhosNaoSalvosRef = useRef(new Map<number | null, FrequencyRow>());
@@ -72,18 +128,23 @@ export const useLogicaFrequencia = () => {
   const [erroCargaFrequencia, setErroCargaFrequencia] = useState("");
   const [indicadorSalvamento, setIndicadorSalvamento] = useState(false);
   const [progressoEnvio, setProgressoEnvio] = useState<SubmissionProgress | null>(null);
-  const [fechamentoFrequencia, setFechamentoFrequencia] = useState<DTO.FechamentoFrequenciaDTO | null>(null);
-  const [carregandoFechamento, setCarregandoFechamento] = useState(false);
-  const [erroFechamento, setErroFechamento] = useState("");
+  const [resultadoFechamento, setResultadoFechamento] = useState<ResultadoFechamento | null>(null);
+  const fechamentoExibidoRef = useRef<FechamentoExibido | null>(null);
   const pollingFechamentoRef = useRef<{ timer: ReturnType<typeof setTimeout> | null; tentativas: number; falhasConsecutivas: number; id: number | null }>({ timer: null, tentativas: 0, falhasConsecutivas: 0, id: null });
-  const [statusDaDataValidada, setStatusDaDataValidada] = useState({ valid: true, reason: "" });
   const [horaAtualNoNavegador, setHoraAtualNoNavegador] = useState(Date.now());
+  const dataCivilValida = useMemo(() => interpretarDiaCivil(dataReferenciaAtiva) !== null, [dataReferenciaAtiva]);
+  const statusDaDataValidada = useMemo<ValidadeDataFrequencia>(() => {
+    if (!dataCivilValida || !dataReferenciaAtiva) return { valid: false, reason: "invalid" };
+    const hoje = obterDataNoFusoNegocio(horaAtualNoNavegador);
+    // A consulta da escala futura é distinta de uma gravação. A janela retroativa continua no Java.
+    return hoje && dataReferenciaAtiva > hoje ? { valid: false, reason: "future" } : { valid: true, reason: "" };
+  }, [dataCivilValida, dataReferenciaAtiva, horaAtualNoNavegador]);
   const [justificativaRetificacao, setJustificativaRetificacao] = useState("");
   const intencaoCriacaoFechamentoRef = useRef<{ contexto: string; chaveIdempotencia: string } | null>(null);
 
-  const [contratosBaixados, setContratosBaixados] = useState<import("../../../../contracts/opcoes-apresentacao").ContractView[]>([]);
-  const [lotacoesGeraisBaixadas, setLotacoesGeraisBaixadas] = useState<import("../../../../contracts/opcoes-apresentacao").LocationView[]>([]);
-  const [jornadasGlobaisBaixadas, setJornadasGlobaisBaixadas] = useState<DTO.JornadaDTO[]>([]);
+  const [catalogo, setCatalogo] = useState<CatalogoSessaoFrequencia>(CATALOGO_VAZIO);
+  const { contratos: contratosBaixados, lotacoes: lotacoesGeraisBaixadas, jornadas: jornadasGlobaisBaixadas } =
+    catalogo.chaveSessao === chaveSessao ? catalogo : CATALOGO_VAZIO;
   const jornadasPorId = useMemo(
     () => new Map(jornadasGlobaisBaixadas.map((jornada) => [String(jornada.id), jornada])),
     [jornadasGlobaisBaixadas],
@@ -101,14 +162,13 @@ export const useLogicaFrequencia = () => {
     totalElementos: 0,
     totalPaginas: 0,
   });
-  const geracaoSessao = obterGeracaoSessao();
   const contextoOperacao = JSON.stringify([
     dataReferenciaAtiva, lotacaoSelecionadaPeloUsuario, turnoSelecionadoPeloUsuario,
-    contratosSelecionadosPeloUsuario, user?.id, user?.perfil, user?.autoridade, geracaoSessao,
+    contratosSelecionadosPeloUsuario, chaveSessao,
   ]);
   const operacoesEnvio = useConsultaVigente(contextoOperacao);
   const consultasGrade = useConsultaVigente(JSON.stringify([contextoOperacao, paginaGrade, termoDeBuscaDiferido]));
-  const consultasAuxiliares = useConsultaVigente(geracaoSessao);
+  const consultasAuxiliares = useConsultaVigente(chaveSessao);
   const consultasFechamento = useConsultaVigente(contextoOperacao);
   const operacoesFechamento = useConsultaVigente(contextoOperacao);
   const contextoCriacaoFechamento = JSON.stringify([contextoOperacao, justificativaRetificacao.trim()]);
@@ -179,39 +239,48 @@ export const useLogicaFrequencia = () => {
     [horaAtualNoNavegador],
   );
 
-  const formatarDeslocamentoDeDias = useCallback((dataBase: (string | null), deslocamento: (number)) => {
-    const base = new Date(`${dataBase}T12:00:00Z`);
-    base.setUTCDate(base.getUTCDate() + deslocamento);
-    return base.toISOString().split("T")[0];
+  const aoAcionarMudarDataPeloCabecalho = useCallback((deslocamento: number) => {
+    setDataReferenciaAtiva((atual) => {
+      const dia = interpretarDiaCivil(atual);
+      if (!dia || !Number.isSafeInteger(deslocamento)) return atual;
+      dia.setUTCDate(dia.getUTCDate() + deslocamento);
+      if (!Number.isFinite(dia.getTime())) return atual;
+      const deslocada = dia.toISOString().slice(0, 10);
+      return interpretarDiaCivil(deslocada) ? deslocada : atual;
+    });
   }, []);
 
-  const aoAcionarMudarDataPeloCabecalho = useCallback(
-    (deslocamento: (-1) | (number)) => setDataReferenciaAtiva((atual) => formatarDeslocamentoDeDias(atual, deslocamento)),
-    [formatarDeslocamentoDeDias],
-  );
-
   useEffect(() => {
+    if (!podeConsultarFrequencias) return;
     const consulta = consultasAuxiliares.iniciar();
     const carregarAuxiliares = async () => {
       try {
+        const opcoes: RequestOptions = { signal: consulta.signal };
+        const jornadasDoUsuario = ServicoJornada.listarTodos(opcoes);
         const [dados, jornadas] = await Promise.all([
-          ServicoEmpregado.buscarDadosAuxiliaresFrequencia({ signal: consulta.signal }),
-          ServicoJornada.listarTodos({ signal: consulta.signal }).catch(() => []),
+          somenteConsultaGerencial ? listarCatalogoConsultaFrequencia(opcoes) : ServicoEmpregado.buscarDadosAuxiliaresFrequencia(opcoes),
+          somenteConsultaGerencial ? jornadasDoUsuario : jornadasDoUsuario.catch(() => []),
         ]);
         if (!consulta.atual()) return;
-        setContratosBaixados((Array.isArray(dados?.contratos) ? dados.contratos : []).filter((c) => c.ativo === true));
-        setLotacoesGeraisBaixadas(Array.isArray(dados?.lotacoes) ? dados.lotacoes : []);
-        setJornadasGlobaisBaixadas(jornadas);
+        setCatalogo({
+          chaveSessao,
+          contratos: (Array.isArray(dados?.contratos) ? dados.contratos : []).filter((c) => c.ativo === true),
+          lotacoes: Array.isArray(dados?.lotacoes) ? dados.lotacoes : [],
+          jornadas,
+        });
       } catch (erroOriginal) {
-      const erro = observarFalha(erroOriginal);
-
-        if (!consulta.atual()) return;
-        if (!erro?.canceled && erro?.name !== "CanceledError") console.error("Erro ao carregar dados auxiliares", erroOriginal);
+        const erro = observarFalha(erroOriginal);
+        if (!consulta.atual() || erro.canceled || erro.name === "CanceledError") return;
+        if (somenteConsultaGerencial) {
+          setCatalogo(CATALOGO_VAZIO);
+          notificar("error", "Não foi possível carregar as lotações e os turnos da consulta de frequência.");
+        }
+        console.error("Erro ao carregar dados auxiliares", erroOriginal);
       }
     };
     void carregarAuxiliares();
     return consultasAuxiliares.invalidar;
-  }, [consultasAuxiliares, geracaoSessao]);
+  }, [chaveSessao, consultasAuxiliares, podeConsultarFrequencias, somenteConsultaGerencial]);
 
   const escoposLiberadosDoUsuario = useMemo(() => {
     const brutos = Array.isArray(user?.vinculosGestao) ? user.vinculosGestao : [];
@@ -230,20 +299,28 @@ export const useLogicaFrequencia = () => {
     return Array.from(mapa.values());
   }, [user]);
 
-  const listaLotacoesVisiveisAoUsuario = useMemo(() => {
-    if (possuiEscopoGerencial) return lotacoesGeraisBaixadas;
-    const mapa = new Map<string, { id: string | number | null; nome: string | null; descricao?: string; turnos: import("../../../../contracts/opcoes-apresentacao").ShiftSummaryView[] | null }>();
+  const listaLotacoesVisiveisAoUsuario = useMemo<LotacaoFrequencia[]>(() => {
+    if (usaCatalogoOrganizacional) return lotacoesGeraisBaixadas;
+    const mapa = new Map<string, LotacaoFrequencia>();
     escoposLiberadosDoUsuario.forEach((escopo) => {
       const completa = lotacoesGeraisBaixadas.find((l) => String(l.id) === escopo.lotacaoId);
       mapa.set(escopo.lotacaoId, completa || { id: escopo.lotacaoId, nome: escopo.lotacaoNome, turnos: [] });
     });
     return Array.from(mapa.values());
-  }, [possuiEscopoGerencial, lotacoesGeraisBaixadas, escoposLiberadosDoUsuario]);
+  }, [usaCatalogoOrganizacional, lotacoesGeraisBaixadas, escoposLiberadosDoUsuario]);
 
   const listaTurnosVisiveisAoUsuario = useMemo(() => {
     if (!lotacaoSelecionadaPeloUsuario) return [];
-    if (possuiEscopoGerencial) {
-      return lotacoesGeraisBaixadas.find((l) => String(l.id) === String(lotacaoSelecionadaPeloUsuario))?.turnos || [];
+    if (usaCatalogoOrganizacional) {
+      const lotacao = lotacoesGeraisBaixadas.find((l) => String(l.id) === lotacaoSelecionadaPeloUsuario);
+      const turnos: ShiftSummaryView[] = lotacao?.turnos || [];
+      if (!somenteConsultaGerencial) return turnos;
+      // Não combine catálogos inteiros. A jornada precisa estar associada à
+      // lotação e pertencer à mesma Gestão no catálogo autorizado pelo Java.
+      return turnos.filter((turno) => {
+        const jornada = jornadasPorId.get(String(turno.id));
+        return Boolean(jornada && lotacao?.gestaoLocalId && jornada.gestaoLocalId === lotacao.gestaoLocalId);
+      });
     }
     const mapa = new Map<string, { id: string | number | null; descricao: string | null; nome?: string }>();
     escoposLiberadosDoUsuario
@@ -254,10 +331,42 @@ export const useLogicaFrequencia = () => {
         mapa.set(escopo.jornadaId, turno || { id: escopo.jornadaId, descricao: escopo.jornadaNome });
       });
     return Array.from(mapa.values());
-  }, [possuiEscopoGerencial, lotacaoSelecionadaPeloUsuario, lotacoesGeraisBaixadas, escoposLiberadosDoUsuario]);
+  }, [usaCatalogoOrganizacional, somenteConsultaGerencial, lotacaoSelecionadaPeloUsuario,
+    lotacoesGeraisBaixadas, jornadasPorId, escoposLiberadosDoUsuario]);
+
+  const mostrarFiltrosOrganizacionais = podeConsultarFrequencias && (usaCatalogoOrganizacional || escoposLiberadosDoUsuario.length > 0);
+  const lotacaoEstaDisponivel = listaLotacoesVisiveisAoUsuario.some((l) => String(l.id) === lotacaoSelecionadaPeloUsuario);
+  const turnoEstaDisponivel = listaTurnosVisiveisAoUsuario.some((t) => String(t.id) === turnoSelecionadoPeloUsuario);
+  const recorteConsultaPronto = dataCivilValida && mostrarFiltrosOrganizacionais && lotacaoEstaDisponivel && turnoEstaDisponivel;
+  // A resposta e o erro só existem para o recorte atual, já na primeira renderização após a troca.
+  const resultadoDoRecorte = recorteConsultaPronto && resultadoFechamento?.recorte === contextoOperacao ? resultadoFechamento : null;
+  const fechamentoFrequencia = resultadoDoRecorte?.etapa === "pronto" ? resultadoDoRecorte.fechamento : null;
+  const carregandoFechamento = recorteConsultaPronto && (!resultadoDoRecorte || resultadoDoRecorte.etapa === "consultando");
+  const erroFechamento = resultadoDoRecorte?.etapa === "falha" ? resultadoDoRecorte.mensagem : "";
+
+  useLayoutEffect(() => {
+    fechamentoExibidoRef.current = { recorte: contextoOperacao, geracaoSessao, podeGerenciar: podeRealizarFrequencias, fechamento: fechamentoFrequencia };
+    return () => { fechamentoExibidoRef.current = null; };
+  }, [contextoOperacao, fechamentoFrequencia, geracaoSessao, podeRealizarFrequencias]);
+
+  const recorteFechamentoAindaVigente = useCallback((recorte: string, exigirGestao = false, esperado?: DTO.FechamentoFrequenciaDTO) => {
+    const atual = fechamentoExibidoRef.current;
+    if (!atual || atual.recorte !== recorte || !sessaoAtual(atual.geracaoSessao) || (exigirGestao && !atual.podeGerenciar)) return false;
+    const visivel = atual.fechamento;
+    return !esperado || Boolean(visivel && visivel.id === esperado.id && visivel.tentativa === esperado.tentativa && visivel.status === esperado.status);
+  }, []);
+
+  const selecionarLotacao = useCallback((idLotacao: string) => {
+    setLotacaoSelecionadaPeloUsuario(idLotacao);
+    setTurnoSelecionadoPeloUsuario("");
+  }, []);
 
   useEffect(() => {
-    if (turnoSelecionadoPeloUsuario && !listaTurnosVisiveisAoUsuario.some((t) => String(t.id) === String(turnoSelecionadoPeloUsuario))) {
+    if (lotacaoSelecionadaPeloUsuario && !lotacaoEstaDisponivel) {
+      selecionarLotacao("");
+      return;
+    }
+    if (turnoSelecionadoPeloUsuario && !turnoEstaDisponivel) {
       setTurnoSelecionadoPeloUsuario("");
     }
     if (listaLotacoesVisiveisAoUsuario.length === 1 && !lotacaoSelecionadaPeloUsuario) {
@@ -266,18 +375,8 @@ export const useLogicaFrequencia = () => {
     if (lotacaoSelecionadaPeloUsuario && listaTurnosVisiveisAoUsuario.length === 1 && !turnoSelecionadoPeloUsuario) {
       setTurnoSelecionadoPeloUsuario(String(listaTurnosVisiveisAoUsuario[0].id));
     }
-  }, [listaLotacoesVisiveisAoUsuario, lotacaoSelecionadaPeloUsuario, listaTurnosVisiveisAoUsuario, turnoSelecionadoPeloUsuario]);
-
-  useEffect(() => {
-    if (!dataReferenciaAtiva) return;
-    const hoje = obterDataNoFusoNegocio(horaAtualNoNavegador);
-    // Única regra temporal local: não oferecer data futura. Janela retroativa é do backend.
-    setStatusDaDataValidada(
-      hoje != null && dataReferenciaAtiva > hoje
-        ? { valid: false, reason: "future" }
-        : { valid: true, reason: "" },
-    );
-  }, [dataReferenciaAtiva, horaAtualNoNavegador]);
+  }, [listaLotacoesVisiveisAoUsuario, lotacaoSelecionadaPeloUsuario, lotacaoEstaDisponivel, listaTurnosVisiveisAoUsuario,
+    turnoSelecionadoPeloUsuario, turnoEstaDisponivel, selecionarLotacao]);
 
   const construirLinha = useCallback((emp: FrequencyEmployee, contexto: FrequencyContext): FrequencyRow => {
     const {
@@ -401,7 +500,7 @@ export const useLogicaFrequencia = () => {
     const sinal = controlador.signal;
     const atual = () => consulta.atual() && !sinal.aborted && (!origem || origem.atual());
 
-    if (!lotacaoSelecionadaPeloUsuario || !turnoSelecionadoPeloUsuario) {
+    if (!recorteConsultaPronto) {
       setListaDaFrequencia([]);
       setErroCargaFrequencia("");
       setIndicadorCarregamento(false);
@@ -503,6 +602,7 @@ export const useLogicaFrequencia = () => {
     dataReferenciaAtiva,
     lotacaoSelecionadaPeloUsuario,
     paginaGrade,
+    recorteConsultaPronto,
     termoDeBuscaDiferido,
     turnoSelecionadoPeloUsuario,
     consultasGrade,
@@ -529,11 +629,11 @@ export const useLogicaFrequencia = () => {
   }, []);
 
   const linhaPodeSerEditada = useCallback((linha: (FrequencyRow)) => {
-    if (!statusDaDataValidada.valid || indicadorSalvamento
+    if (!podeRealizarFrequencias || !statusDaDataValidada.valid || indicadorSalvamento
       || (!possuiIdentidadeCanonicaFrequencia(linha) && !eGestorGestaoLocal)) return false;
     if (eGestorGestaoLocal) return true;
     return !linha?.edicaoBloqueadaPeloBackend;
-  }, [eGestorGestaoLocal, indicadorSalvamento, statusDaDataValidada.valid]);
+  }, [eGestorGestaoLocal, indicadorSalvamento, podeRealizarFrequencias, statusDaDataValidada.valid]);
 
   const atualizarRascunho = useCallback((idEmpregado: (number | null), transformador: (linha: FrequencyRow) => FrequencyRow) => {
     setListaDaFrequencia((anterior) => {
@@ -746,14 +846,14 @@ export const useLogicaFrequencia = () => {
   const parametrosFechamento = useMemo(() => {
     const lotacaoId = numeroPositivoOuNulo(lotacaoSelecionadaPeloUsuario);
     const jornadaId = numeroPositivoOuNulo(turnoSelecionadoPeloUsuario);
-    if (!dataReferenciaAtiva || !lotacaoId || !jornadaId) return null;
+    if (!recorteConsultaPronto || !dataReferenciaAtiva || !lotacaoId || !jornadaId) return null;
     return {
       data: dataReferenciaAtiva ?? undefined,
       lotacaoId,
       jornadaId,
       contratoIds: contratosSelecionadosPeloUsuario.map(Number).filter((id) => Number.isFinite(id) && id > 0),
     };
-  }, [contratosSelecionadosPeloUsuario, dataReferenciaAtiva, lotacaoSelecionadaPeloUsuario, turnoSelecionadoPeloUsuario]);
+  }, [contratosSelecionadosPeloUsuario, dataReferenciaAtiva, lotacaoSelecionadaPeloUsuario, recorteConsultaPronto, turnoSelecionadoPeloUsuario]);
 
   const pararPollingFechamento = useCallback(() => {
     const atual = pollingFechamentoRef.current;
@@ -761,13 +861,12 @@ export const useLogicaFrequencia = () => {
     pollingFechamentoRef.current = { timer: null, tentativas: 0, falhasConsecutivas: 0, id: null };
   }, []);
 
-  const consultarFechamentoPorId = useCallback(async (id: (number | null) | (number), consulta: ({ signal: AbortSignal; atual: () => boolean; })) => {
+  const consultarFechamentoPorId = useCallback(async (id: number | null, recorte: string, consulta: QueryOperation): Promise<DTO.FechamentoFrequenciaDTO | null> => {
     if (!id || !consulta?.atual()) return null;
     try {
       const fechamento = await ServicoFrequencia.buscarFechamento(id, { signal: consulta.signal, skipLoading: true, silentError: true });
       if (!consulta.atual()) return null;
-      setFechamentoFrequencia(fechamento || null);
-      setErroFechamento("");
+      setResultadoFechamento({ recorte, etapa: "pronto", fechamento: fechamento || null });
       pollingFechamentoRef.current.falhasConsecutivas = 0;
       if (!fechamentoEstaAtivo(fechamento)) {
         pararPollingFechamento();
@@ -777,7 +876,7 @@ export const useLogicaFrequencia = () => {
       atual.tentativas += 1;
       atual.id = id;
       const espera = calcularEsperaPolling(atual);
-      atual.timer = setTimeout(() => { if (consulta.atual()) void consultarFechamentoPorId(id, consulta); }, espera);
+      atual.timer = setTimeout(() => { if (consulta.atual()) void consultarFechamentoPorId(id, recorte, consulta); }, espera);
       return fechamento;
     } catch (erroOriginal) {
       const erro = observarFalha(erroOriginal);
@@ -787,25 +886,24 @@ export const useLogicaFrequencia = () => {
       atual.falhasConsecutivas += 1;
       atual.tentativas += 1;
       atual.id = id;
-      setErroFechamento(extrairMensagemErro(erro, "Falha ao atualizar o fechamento."));
+      setResultadoFechamento({ recorte, etapa: "falha", mensagem: extrairMensagemErro(erro, "Falha ao atualizar o fechamento.") });
       const espera = calcularEsperaPolling(atual);
-      atual.timer = setTimeout(() => { if (consulta.atual()) void consultarFechamentoPorId(id, consulta); }, espera);
+      atual.timer = setTimeout(() => { if (consulta.atual()) void consultarFechamentoPorId(id, recorte, consulta); }, espera);
       return null;
     }
   }, [pararPollingFechamento]);
 
   const recuperarFechamentoAtual = useCallback(async () => {
+    if (!recorteFechamentoAindaVigente(contextoOperacao)) return;
     operacoesFechamento.invalidar();
     const consulta = consultasFechamento.iniciar();
     if (!consulta.atual()) return;
     pararPollingFechamento();
     if (!parametrosFechamento) {
-      setFechamentoFrequencia(null);
-      setErroFechamento("");
-      setCarregandoFechamento(false);
+      setResultadoFechamento(null);
       return;
     }
-    setCarregandoFechamento(true);
+    setResultadoFechamento({ recorte: contextoOperacao, etapa: "consultando" });
     try {
       const fechamento = await ServicoFrequencia.buscarFechamentoAtual(parametrosFechamento, {
         signal: consulta.signal,
@@ -813,20 +911,19 @@ export const useLogicaFrequencia = () => {
         silentError: true,
       });
       if (!consulta.atual()) return;
-      setFechamentoFrequencia(fechamento || null);
-      setErroFechamento("");
+      setResultadoFechamento({ recorte: contextoOperacao, etapa: "pronto", fechamento: fechamento || null });
       if (fechamentoEstaAtivo(fechamento)) {
         pollingFechamentoRef.current.id = fechamento.id;
-        void consultarFechamentoPorId(fechamento.id, consulta);
+        void consultarFechamentoPorId(fechamento.id, contextoOperacao, consulta);
       }
     } catch (erroOriginal) {
       const erro = observarFalha(erroOriginal);
 
-      if (consulta.atual() && !erro?.canceled) setErroFechamento(extrairMensagemErro(erro, "Não foi possível consultar o fechamento atual."));
-    } finally {
-      if (consulta.atual()) setCarregandoFechamento(false);
+      if (consulta.atual() && !erro?.canceled) {
+        setResultadoFechamento({ recorte: contextoOperacao, etapa: "falha", mensagem: extrairMensagemErro(erro, "Não foi possível consultar o fechamento atual.") });
+      }
     }
-  }, [consultarFechamentoPorId, consultasFechamento, geracaoSessao, operacoesFechamento, parametrosFechamento, pararPollingFechamento]);
+  }, [consultarFechamentoPorId, consultasFechamento, contextoOperacao, operacoesFechamento, parametrosFechamento, pararPollingFechamento, recorteFechamentoAindaVigente]);
 
   useEffect(() => {
     void recuperarFechamentoAtual();
@@ -838,8 +935,9 @@ export const useLogicaFrequencia = () => {
       notificar("error", "Seu perfil não possui permissão para iniciar fechamento de frequência.");
       return;
     }
-    if (!parametrosFechamento) {
-      notificar("warning", "Selecione lotação e turno antes de iniciar o fechamento.");
+    if (!recorteFechamentoAindaVigente(contextoOperacao, true)) return;
+    if (!parametrosFechamento || !statusDaDataValidada.valid) {
+      notificar("warning", "Selecione uma data válida, lotação e turno antes de iniciar o fechamento.");
       return;
     }
     if (rascunhosNaoSalvosRef.current.size > 0) {
@@ -874,15 +972,14 @@ export const useLogicaFrequencia = () => {
       titulo: "Iniciar fechamento da frequência",
       mensagem: "O Java validará escopo, janela temporal, capacidade e estado antes de aceitar o processamento assíncrono.",
       acao: async (senhaConfirmacao) => {
-        if (!operacao.atual()) return false;
+        if (!operacao.atual() || !recorteFechamentoAindaVigente(contextoOperacao, true)) return false;
         consultasFechamento.invalidar();
         pararPollingFechamento();
         try {
           const fechamento = await ServicoFrequencia.criarFechamento(comando, { senhaConfirmacao, skipLoading: true, silentError: true });
           if (!operacao.atual()) return false;
-          setFechamentoFrequencia(fechamento || null);
-          setErroFechamento("");
-          if (fechamento?.id && fechamentoEstaAtivo(fechamento)) void consultarFechamentoPorId(fechamento.id, consultasFechamento.iniciar());
+          setResultadoFechamento({ recorte: contextoOperacao, etapa: "pronto", fechamento: fechamento || null });
+          if (fechamento?.id && fechamentoEstaAtivo(fechamento)) void consultarFechamentoPorId(fechamento.id, contextoOperacao, consultasFechamento.iniciar());
           notificar("success", "Fechamento encaminhado ao Java para processamento.");
         } catch (erro) {
           if (!operacao.atual()) return false;
@@ -890,11 +987,11 @@ export const useLogicaFrequencia = () => {
         }
       },
     });
-  }, [confirmarComSenha, consultasFechamento, consultarFechamentoPorId, contextoCriacaoFechamento, dataReferenciaAtiva, eGestorGestaoLocal, justificativaRetificacao, operacoesCriacaoFechamento, parametrosFechamento, pararPollingFechamento, podeRealizarFrequencias]);
+  }, [confirmarComSenha, consultasFechamento, consultarFechamentoPorId, contextoCriacaoFechamento, contextoOperacao, dataReferenciaAtiva, eGestorGestaoLocal, justificativaRetificacao, operacoesCriacaoFechamento, parametrosFechamento, pararPollingFechamento, podeRealizarFrequencias, recorteFechamentoAindaVigente, statusDaDataValidada.valid]);
 
   const solicitarCancelamentoDoFechamento = useCallback(async () => {
     const id = fechamentoFrequencia?.id;
-    if (!id || !fechamentoEstaAtivo(fechamentoFrequencia)) return;
+    if (!id || !fechamentoEstaAtivo(fechamentoFrequencia) || !recorteFechamentoAindaVigente(contextoOperacao, true, fechamentoFrequencia)) return;
     const operacao = operacoesFechamento.iniciar();
     if (!operacao.atual()) return;
     consultasFechamento.invalidar();
@@ -902,34 +999,36 @@ export const useLogicaFrequencia = () => {
     try {
       const fechamento = await ServicoFrequencia.cancelarFechamento(id, { skipLoading: true, silentError: true });
       if (!operacao.atual()) return;
-      setFechamentoFrequencia(fechamento || fechamentoFrequencia);
-      if (fechamento?.id && fechamentoEstaAtivo(fechamento)) void consultarFechamentoPorId(fechamento.id, consultasFechamento.iniciar());
+      setResultadoFechamento({ recorte: contextoOperacao, etapa: "pronto", fechamento: fechamento || fechamentoFrequencia });
+      if (fechamento?.id && fechamentoEstaAtivo(fechamento)) void consultarFechamentoPorId(fechamento.id, contextoOperacao, consultasFechamento.iniciar());
       notificar("success", "Solicitação de cancelamento enviada.");
     } catch (erroOriginal) {
       const erro = observarFalha(erroOriginal);
 
       if (!operacao.atual()) return;
       notificar("error", extrairMensagemErro(erro, "Não foi possível solicitar o cancelamento."));
-      if (fechamentoEstaAtivo(fechamentoFrequencia)) void consultarFechamentoPorId(id, consultasFechamento.iniciar());
+      if (fechamentoEstaAtivo(fechamentoFrequencia)) void consultarFechamentoPorId(id, contextoOperacao, consultasFechamento.iniciar());
     }
-  }, [consultasFechamento, consultarFechamentoPorId, fechamentoFrequencia, operacoesFechamento, pararPollingFechamento]);
+  }, [consultasFechamento, consultarFechamentoPorId, contextoOperacao, fechamentoFrequencia, operacoesFechamento, pararPollingFechamento, recorteFechamentoAindaVigente]);
 
   const solicitarReprocessamentoDoFechamento = useCallback(async () => {
-    const id = fechamentoFrequencia?.id;
-    if (!id || !["ERRO", "CANCELADO"].includes(String(fechamentoFrequencia.status || "").toUpperCase())) return;
+    const fechamentoSolicitado = fechamentoFrequencia;
+    const id = fechamentoSolicitado?.id;
+    if (!id || !["ERRO", "CANCELADO"].includes(String(fechamentoSolicitado.status || "").toUpperCase())
+      || !recorteFechamentoAindaVigente(contextoOperacao, true, fechamentoSolicitado)) return;
     const operacao = operacoesFechamento.iniciar();
     await confirmarComSenha({
       titulo: "Reprocessar fechamento",
       mensagem: "O Java revalidará o fechamento antes de uma nova tentativa.",
       acao: async (senhaConfirmacao) => {
-        if (!operacao.atual()) return false;
+        if (!operacao.atual() || !recorteFechamentoAindaVigente(contextoOperacao, true, fechamentoSolicitado)) return false;
         consultasFechamento.invalidar();
         pararPollingFechamento();
         try {
           const fechamento = await ServicoFrequencia.reprocessarFechamento(id, { senhaConfirmacao, skipLoading: true, silentError: true });
           if (!operacao.atual()) return false;
-          setFechamentoFrequencia(fechamento || null);
-          if (fechamento?.id) void consultarFechamentoPorId(fechamento.id, consultasFechamento.iniciar());
+          setResultadoFechamento({ recorte: contextoOperacao, etapa: "pronto", fechamento: fechamento || null });
+          if (fechamento?.id) void consultarFechamentoPorId(fechamento.id, contextoOperacao, consultasFechamento.iniciar());
           notificar("success", "Reprocessamento solicitado.");
         } catch (erro) {
           if (!operacao.atual()) return false;
@@ -937,7 +1036,7 @@ export const useLogicaFrequencia = () => {
         }
       },
     });
-  }, [confirmarComSenha, consultasFechamento, consultarFechamentoPorId, fechamentoFrequencia, operacoesFechamento, pararPollingFechamento]);
+  }, [confirmarComSenha, consultasFechamento, consultarFechamentoPorId, contextoOperacao, fechamentoFrequencia, operacoesFechamento, pararPollingFechamento, recorteFechamentoAindaVigente]);
 
   const listaDaFrequenciaFiltradaNaMemoria = useMemo(
     () => filtrarFrequenciasPorTermo(listaDaFrequencia, termoDeBuscaDiferido),
@@ -964,7 +1063,7 @@ export const useLogicaFrequencia = () => {
       erroCargaFrequencia,
       statusDaDataValidada,
       estadoDoModalParcial,
-      listaDaFrequenciaFiltradaNaMemoria,
+      listaDaFrequenciaFiltradaNaMemoria: recorteConsultaPronto ? listaDaFrequenciaFiltradaNaMemoria : [],
       alertaCalendarioPendencias: null,
       paginacaoGrade,
       paginaGrade,
@@ -978,7 +1077,8 @@ export const useLogicaFrequencia = () => {
       lotacaoSelecionadaPeloUsuario,
       turnoSelecionadoPeloUsuario,
       termoDeBuscaDigitado,
-      escoposLiberadosDoUsuario,
+      mostrarFiltrosOrganizacionais,
+      recorteConsultaPronto,
       justificativaRetificacao,
     },
     acoes: {
@@ -986,7 +1086,7 @@ export const useLogicaFrequencia = () => {
       setDataReferenciaAtiva,
       aoAcionarMudarDataPeloCabecalho,
       setContratosSelecionadosPeloUsuario,
-      setLotacaoSelecionadaPeloUsuario,
+      selecionarLotacao,
       setTurnoSelecionadoPeloUsuario,
       setTermoDeBuscaDigitado,
       setJustificativaRetificacao,

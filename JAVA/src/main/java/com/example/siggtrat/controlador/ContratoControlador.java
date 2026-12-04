@@ -9,12 +9,14 @@ import com.example.siggtrat.dto.EventoCicloVidaContratoDTO;
 import com.example.siggtrat.dto.PublicacaoContratoDTO;
 import com.example.siggtrat.dto.PosicaoTemporalContratoDTO;
 import com.example.siggtrat.dto.PreviaCicloVidaContratoDTO;
+import com.example.siggtrat.dto.RascunhoContratoRequisicao;
 import com.example.siggtrat.dto.RelacaoPrecedenciaEventoContratoDTO;
 import com.example.siggtrat.dto.TransferenciaGestaoContratoDTO;
 import com.example.siggtrat.dto.TransferenciaGestaoContratoRequisicao;
 import com.example.siggtrat.dto.VersaoContratoNegocialDTO;
 import com.example.siggtrat.dto.VersaoContratoLeituraDTO;
 import com.example.siggtrat.dto.PosicaoTemporalContratoLeituraDTO;
+import com.example.siggtrat.excecao.ExcecaoVersaoRascunhoContrato;
 import com.example.siggtrat.seguranca.ExigirSenha;
 import com.example.siggtrat.servico.ContratoServico;
 import org.springframework.http.HttpStatus;
@@ -24,6 +26,7 @@ import org.springframework.web.bind.annotation.*;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
 
 @InvalidaCacheNegocio
 @RestController
@@ -93,7 +96,7 @@ public class ContratoControlador implements com.example.siggtrat.diagnostico.Dia
     /** Cria um Contrato em estado RASCUNHO. */
     @PostMapping
     @ExigirSenha
-    public ResponseEntity<ContratoDTO> criar(@RequestBody ContratoDTO dto) {
+    public ResponseEntity<ContratoDTO> criar(@RequestBody RascunhoContratoRequisicao dto) {
         return ResponseEntity.status(HttpStatus.CREATED).body(servico.criar(dto));
     }
 
@@ -109,12 +112,22 @@ public class ContratoControlador implements com.example.siggtrat.diagnostico.Dia
     }
 
     /**
-     * Edição livre somente para RASCUNHO.
+     * Edição livre somente para RASCUNHO e com a revisão aberta pelo gestor.
      */
     @PutMapping("/{id}")
     @ExigirSenha
-    public ResponseEntity<ContratoDTO> atualizar(@PathVariable Long id, @RequestBody ContratoDTO dto) {
+    public ResponseEntity<ContratoDTO> atualizar(@PathVariable Long id, @RequestBody RascunhoContratoRequisicao dto) {
         return ResponseEntity.ok(servico.atualizar(id, dto));
+    }
+
+    @ExceptionHandler(ExcecaoVersaoRascunhoContrato.class)
+    ResponseEntity<Map<String, Object>> tratarVersaoDesatualizada(ExcecaoVersaoRascunhoContrato erro) {
+        return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                "status", HttpStatus.CONFLICT.value(),
+                "error", "Conflict",
+                "code", ExcecaoVersaoRascunhoContrato.CODIGO,
+                "message", erro.getReason()
+        ));
     }
 
     @PostMapping("/{id}/inativar")

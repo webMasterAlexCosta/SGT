@@ -2,6 +2,7 @@ package com.example.siggtrat.contrato;
 
 import com.example.siggtrat.dto.AcaoCicloVidaContratoDTO;
 import com.example.siggtrat.dto.ContratoDTO;
+import com.example.siggtrat.dto.RascunhoContratoRequisicao;
 import com.example.siggtrat.dto.VersaoContratoNegocialDTO;
 import com.example.siggtrat.entidade.*;
 import com.example.siggtrat.repositorio.*;
@@ -116,7 +117,7 @@ class ContratoServicoEtapa02Test {
 
         when(tipoContratacaoRepositorio.findById(50L)).thenReturn(Optional.of(tipoOutraGestao));
 
-        ContratoDTO dto = dtoRascunhoComTipo(50L, null);
+        RascunhoContratoRequisicao dto = dtoRascunhoComTipo(50L, null);
 
         ResponseStatusException erro = assertThrows(
                 ResponseStatusException.class,
@@ -172,6 +173,7 @@ class ContratoServicoEtapa02Test {
 
         assertEquals(409, erro.getStatusCode().value());
         verify(contratoRepositorio, never()).save(any());
+        verify(contratoRepositorio, never()).saveAndFlush(any());
     }
 
     @Test
@@ -224,47 +226,31 @@ class ContratoServicoEtapa02Test {
         return contrato;
     }
 
-    private ContratoDTO dtoRascunho() {
+    private RascunhoContratoRequisicao dtoRascunho() {
         return dtoRascunhoComTipo(null, 2L);
     }
 
-    private ContratoDTO dtoRascunhoComTipo(Long tipoContratacaoId, Long gestaoLocalId) {
-        return new ContratoDTO(
-                null,
+    private RascunhoContratoRequisicao dtoRascunhoComTipo(Long tipoContratacaoId, Long gestaoLocalId) {
+        return new RascunhoContratoRequisicao(
                 "123",
+                2026,
                 "Contrato teste",
                 null,
                 LocalDate.of(2026, 10, 1),
                 LocalDate.of(2027, 9, 30),
                 true,
-                null,
-                null,
                 gestaoLocalId,
-                null,
-                null,
-                null,
-                null,
-                100,
-                null,
-                null,
-                null,
-                2026,
                 tipoContratacaoId,
-                null,
                 null,
                 "12.345.678/0001-90",
                 "EMPRESA TESTE LTDA",
                 "EMPRESA TESTE",
-                EstadoNegocialContrato.RASCUNHO,
-                SituacaoTemporalContrato.RASCUNHO,
-                HabilitacaoAdministrativaContrato.ATIVO,
+                100,
                 null,
                 null,
                 null,
                 null,
-                null,
-                "SEI-TESTE",
-                0L
+                null
         );
     }
 }

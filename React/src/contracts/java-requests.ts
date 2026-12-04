@@ -511,6 +511,22 @@ export interface RequestContratoDTO {
   version?: number;
 }
 
+export interface RequestRascunhoContratoRequisicao extends Pick<RequestContratoDTO,
+  'numeroContrato' | 'anoContrato' | 'descricao' | 'tipo' | 'dataInicio' | 'dataFim' | 'ativo'
+  | 'gestaoLocalId' | 'tipoContratacaoId' | 'fornecedorId' | 'cnpjEmpresa' | 'razaoSocialEmpresa'
+  | 'nomeFantasiaEmpresa' | 'efetivoPrevisto'
+  | 'diaSemanaReduzido' | 'horasDiaReduzido'> {
+  /** Versão recebida na leitura; o PUT exige o valor mesmo quando é 0. */
+  versaoEsperada?: number | null;
+  removerJornadaReduzida?: boolean | null;
+  /** Omitir mantém a regra; null herda do tipo, true/false sobrepõem o tipo. */
+  matriculaVinculoObrigatoria?: boolean | null;
+}
+
+export interface RequestAtualizacaoRascunhoContrato extends RequestRascunhoContratoRequisicao {
+  versaoEsperada: number;
+}
+
 export interface RequestContratoFornecedorDTO {
   contratoId?: number | null;
   fornecedor?: RequestFornecedorDTO | null;

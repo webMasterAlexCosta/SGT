@@ -88,14 +88,15 @@ class FornecedorIntegridadeAuditoriaHttpIT extends ContratosHttpBase {
         var b = novaEmpresa(c, "Empresa B incompatível");
         var req = pedidoContrato(c, "EDITAR-DIVERGENTE", a.path("cnpj").asText());
         req.put("fornecedorId", a.path("id").asLong());
-        long id = enviar(c.localA, "/api/contratos", req, 201,
-                "Controle positivo: rascunho tem identidade coerente").path("id").asLong();
+        var rascunho = enviar(c.localA, "/api/contratos", req, 201,
+                "Controle positivo: rascunho tem identidade coerente");
+        long id = rascunho.path("id").asLong();
         JsonNode antes = estadoContrato(id);
         req.put("fornecedorId", b.path("id").asLong());
         req.put("descricao", "Este texto também deve ser revertido");
         req.put("razaoSocialEmpresa", "Nome documental explícito da tentativa");
         try {
-            executar(c.localA, put(base(id)).contentType(APPLICATION_JSON).content(json(req)), 400,
+            executar(c.localA, put(base(id)).contentType(APPLICATION_JSON).content(json(edicaoRascunho(req, rascunho))), 400,
                     "EMP-003: PUT de rascunho não mistura identidade B com CNPJ A");
         } finally {
             evidencia("atualizacao-divergente", mapa("antes", antes, "depois", estadoContrato(id)));

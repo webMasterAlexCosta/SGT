@@ -43,14 +43,17 @@ export const ServicoContrato = Object.freeze({
       ...options,
     }); },
 
-  criar: async (dados: Input.RequestContratoDTO, options: RequestOptions = {}): Promise<DTO.ContratoDTO> => mutacao<DTO.ContratoDTO>('POST', endpoint, dados, options, 'Rascunho de contrato criado.'),
+  criar: async (dados: Input.RequestRascunhoContratoRequisicao, options: RequestOptions = {}): Promise<DTO.ContratoDTO> => mutacao<DTO.ContratoDTO>('POST', endpoint, dados, options, 'Rascunho de contrato criado.'),
 
-  atualizar: async (id: ResourceIdentifierInput, dados: Input.RequestContratoDTO, options: RequestOptions = {}): Promise<DTO.ContratoDTO> =>
+  atualizar: async (id: ResourceIdentifierInput, dados: Input.RequestAtualizacaoRascunhoContrato, options: RequestOptions = {}): Promise<DTO.ContratoDTO> =>
     { id = exigirIdentificadorRota(id); return mutacao<DTO.ContratoDTO>('PUT', `${endpoint}/${id}`, dados, options, 'Rascunho de contrato atualizado.'); },
 
-  salvar: async (dados: Input.RequestContratoDTO, options: RequestOptions = {}) => dados?.id
-    ? ServicoContrato.atualizar(dados.id, dados, options)
-    : ServicoContrato.criar(dados, options),
+  salvar: async ({ id, ...dados }: Input.RequestRascunhoContratoRequisicao & { id?: ResourceIdentifierInput }, options: RequestOptions = {}) => {
+    if (id == null) return ServicoContrato.criar(dados, options);
+    const versaoEsperada = dados.versaoEsperada;
+    if (versaoEsperada == null) throw new TypeError('Informe a revisão do rascunho antes de editar.');
+    return ServicoContrato.atualizar(id, { ...dados, versaoEsperada }, options);
+  },
 
   publicar: async (id: ResourceIdentifierInput, dados: Input.RequestPublicacaoContratoDTO, options: RequestOptions = {}): Promise<DTO.ContratoDTO> =>
     { id = exigirIdentificadorRota(id); return mutacao<DTO.ContratoDTO>('POST', `${endpoint}/${id}/publicar`, dados, options, 'Contrato publicado.'); },

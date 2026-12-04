@@ -114,9 +114,6 @@ export default defineConfig(({ mode }) => {
             if (!id.includes("node_modules")) return undefined;
             if (id.includes("lucide-react")) return "vendor-icons";
             if (id.includes("recharts")) return "vendor-charts";
-            if (id.includes("exceljs") || id.includes("file-saver")) {
-              return "vendor-excel";
-            }
             if (id.includes("jspdf") || id.includes("jspdf-autotable")) {
               return "vendor-pdf";
             }

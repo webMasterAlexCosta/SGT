@@ -1,9 +1,26 @@
 interface VirtualListProps { itemCount: number; itemSize: number; height: number; width: number; itemData: FrequencyRowData; children: React.ComponentType<{ index: number; data: FrequencyRowData; style: React.CSSProperties }> }
 import type { FrequencyRow } from '../../../../../contracts/frequencia';
-type FrequencyTableProps = React.ComponentProps<typeof TabelaFrequencia>;
-type FrequencyRowData = Pick<FrequencyTableProps, 'statusDaData' | 'eGestorOperacional' | 'edicaoBloqueada' | 'funcaoObterJanelaDeEdicao' | 'aoSelecionarStatusDaTabela' | 'aoAtualizarObservacaoDaTabela' | 'aoAbrirModalParcial'> & { listaOrdenada: FrequencyRow[]; aoRevisar: (id: number) => void };
+type FrequencyRowData = Pick<FrequencyTableProps, 'statusDaData' | 'eGestorOperacional' | 'edicaoBloqueada' | 'funcaoObterJanelaDeEdicao' | 'aoSelecionarStatusDaTabela' | 'aoAtualizarObservacaoDaTabela' | 'aoAbrirModalParcial'> & { somenteConsulta: boolean; listaOrdenada: FrequencyRow[]; aoRevisar: (id: number) => void };
 import type { useLogicaFrequencia } from '../useLogicaFrequencia';
 type FrequencyModel = ReturnType<typeof useLogicaFrequencia>;
+
+interface FrequencyTableProps {
+  estaCarregando: FrequencyModel['estado']['indicadorCarregamento'];
+  erroCarregamento: FrequencyModel['estado']['erroCargaFrequencia'];
+  listaDeFrequencia: FrequencyModel['estado']['listaDaFrequencia'];
+  statusDaData: FrequencyModel['estado']['statusDaDataValidada'];
+  eGestorOperacional: FrequencyModel['auth']['eGestorOperacional'];
+  edicaoBloqueada: boolean;
+  somenteConsulta?: boolean;
+  aoSelecionarStatusDaTabela: FrequencyModel['acoes']['invocarMudancaDeStatusDoUsuarioNaTabela'];
+  aoAtualizarObservacaoDaTabela: FrequencyModel['acoes']['invocarAlteracaoDeAnotacaoDeObservacao'];
+  aoAbrirModalParcial: FrequencyModel['acoes']['setEstadoDoModalParcial'];
+  funcaoObterJanelaDeEdicao: FrequencyModel['utilitarios']['obterRelatorioDaJanelaDeEdicao'];
+  paginacaoGrade: FrequencyModel['estado']['paginacaoGrade'];
+  aoMudarPagina: FrequencyModel['acoes']['setPaginaGrade'];
+  pendenciasSemIdentidadeCanonica?: number;
+  aoRevisaoConcluida?: () => void;
+}
 import React, { memo, useMemo, useState, useEffect, useRef } from "react";
 import {
   AlertCircle,
@@ -159,12 +176,25 @@ const DimensionadorAutomatico = ({ children }: { children: (dimensoes: { width: 
   );
 };
 
+const ROTULOS_STATUS_CONSULTA: Readonly<Partial<Record<string, string>>> = {
+  PRESENCA: "Presença",
+  PRESENCA_PARCIAL: "Presença parcial",
+  FALTA: "Falta",
+  DSR_PERDIDO: "DSR perdido",
+  DESCANSO: "Descanso",
+  FOLGA: "Folga",
+  FERIADO: "Feriado",
+  ATESTADO: "Atestado",
+  SUSPENSAO: "Suspensão",
+};
+
 const ComponenteLinha = memo(({ index, style, data }: { index: number; style: React.CSSProperties; data: FrequencyRowData }) => {
   const {
     listaOrdenada,
     statusDaData,
     eGestorOperacional,
     edicaoBloqueada,
+    somenteConsulta,
     funcaoObterJanelaDeEdicao,
     aoSelecionarStatusDaTabela,
     aoAtualizarObservacaoDaTabela,
@@ -180,11 +210,12 @@ const ComponenteLinha = memo(({ index, style, data }: { index: number; style: Re
     linha.jaSalvo && linha.prazoEdicao
       ? funcaoObterJanelaDeEdicao(linha.prazoEdicao)
       : { isValid: false, remaining: null, isEndingSoon: false };
-  const bloqueado =
-    edicaoBloqueada ||
+  const restricaoDoRegistro =
     !statusDaData.valid ||
     (!linha.identidadeCanonicaDisponivel && !linha.resolucaoCanonicaPermitida) ||
     Boolean(linha.edicaoBloqueadaPeloBackend);
+  const bloqueado = somenteConsulta || edicaoBloqueada || restricaoDoRegistro;
+  const restritoApenasPeloPerfil = somenteConsulta && !restricaoDoRegistro;
 
   const statusLimpo = String(linha.status || "").toUpperCase();
   
@@ -303,10 +334,10 @@ const ComponenteLinha = memo(({ index, style, data }: { index: number; style: Re
               </span>
               {bloqueado ? (
                 <span
-                  title="O backend informou estado oficial que bloqueia a edição operacional"
+                  title={restritoApenasPeloPerfil ? "Este perfil apenas consulta a frequência." : linha.edicaoBloqueadaPeloBackend ? "O backend informou estado oficial que bloqueia a edição operacional." : "A edição não está disponível neste momento."}
                   className={`${estilos.itemStatus} ${estilos.statusBloqueado}`}
                 >
-                  <Lock size={8} /> Bloqueado
+                  <Lock size={8} /> {restritoApenasPeloPerfil ? "Somente leitura" : "Bloqueado"}
                 </span>
               ) : null}
               {detalhesJanela.isValid && (
@@ -327,7 +358,9 @@ const ComponenteLinha = memo(({ index, style, data }: { index: number; style: Re
       </div>
 
       <div className={estilos.colunaAcoesLargura}>
-        <div
+        {somenteConsulta ? (
+          <span className={estilos.itemStatus}>{statusLimpo ? (ROTULOS_STATUS_CONSULTA[statusLimpo] ?? statusLimpo.replaceAll("_", " ")) : "Sem lançamento"}</span>
+        ) : <div
           className={`${estilos.gradeBotoes} ${bloqueado ? estilos.gradeBotoesBloqueada : ""}`}
         >
           {linha.isDiaDescanso ? (
@@ -481,11 +514,11 @@ const ComponenteLinha = memo(({ index, style, data }: { index: number; style: Re
               </button>
             </>
           )}
-        </div>
+        </div>}
       </div>
 
       <div className={estilos.colunaObsLargura}>
-        {linha.frequenciaId !== null && linha.jaSalvo && <button type="button" className={estilos.botaoRevisaoFrequencia} aria-label={`Conferência do registro ${linha.frequenciaId}`} onClick={() => aoRevisar(Number(linha.frequenciaId))}>Conferência / correção</button>}
+        {linha.frequenciaId !== null && linha.jaSalvo && <button type="button" className={estilos.botaoRevisaoFrequencia} aria-label={`Conferência do registro ${linha.frequenciaId}`} onClick={() => aoRevisar(Number(linha.frequenciaId))}>{somenteConsulta ? "Conferência" : "Conferência / correção"}</button>}
         {linha.status === "PRESENCA_PARCIAL" ? (
           <div
             className={estilos.caixaParcial}
@@ -505,6 +538,7 @@ const ComponenteLinha = memo(({ index, style, data }: { index: number; style: Re
                 Saída: <b>{linha.horarioSaida || "?"}</b>
               </span>
             </div>
+            {somenteConsulta && linha.obs && <p>{linha.obs}</p>}
             {!bloqueado && (
               <button
                 type="button"
@@ -527,6 +561,8 @@ const ComponenteLinha = memo(({ index, style, data }: { index: number; style: Re
               </button>
             )}
           </div>
+        ) : somenteConsulta ? (
+          <p>{linha.obs || "—"}</p>
         ) : (
           <div className={estilos.envoltorioObsTabela}>
             <textarea
@@ -568,6 +604,7 @@ export const TabelaFrequencia = memo(
     statusDaData,
     eGestorOperacional,
     edicaoBloqueada,
+    somenteConsulta = false,
     aoSelecionarStatusDaTabela,
     aoAtualizarObservacaoDaTabela,
     aoAbrirModalParcial,
@@ -576,7 +613,7 @@ export const TabelaFrequencia = memo(
     aoMudarPagina,
     pendenciasSemIdentidadeCanonica = 0,
     aoRevisaoConcluida,
-  }: { estaCarregando: FrequencyModel['estado']['indicadorCarregamento']; erroCarregamento: FrequencyModel['estado']['erroCargaFrequencia']; listaDeFrequencia: FrequencyModel['estado']['listaDaFrequencia']; statusDaData: FrequencyModel['estado']['statusDaDataValidada']; eGestorOperacional: FrequencyModel['auth']['eGestorOperacional']; edicaoBloqueada: boolean; aoSelecionarStatusDaTabela: FrequencyModel['acoes']['invocarMudancaDeStatusDoUsuarioNaTabela']; aoAtualizarObservacaoDaTabela: FrequencyModel['acoes']['invocarAlteracaoDeAnotacaoDeObservacao']; aoAbrirModalParcial: FrequencyModel['acoes']['setEstadoDoModalParcial']; funcaoObterJanelaDeEdicao: FrequencyModel['utilitarios']['obterRelatorioDaJanelaDeEdicao']; paginacaoGrade: FrequencyModel['estado']['paginacaoGrade']; aoMudarPagina: FrequencyModel['acoes']['setPaginaGrade']; pendenciasSemIdentidadeCanonica?: number; aoRevisaoConcluida?: () => void }) => {
+  }: FrequencyTableProps) => {
     const [revisaoId, setRevisaoId] = useState<number | null>(null);
     const [preferenciaVirtualizacao, setPreferenciaVirtualizacao] = useState(() => {
       try {
@@ -641,12 +678,13 @@ export const TabelaFrequencia = memo(
       [listaDeFrequencia],
     );
 
-    const itemData = useMemo(
+    const itemData = useMemo<FrequencyRowData>(
       () => ({
         listaOrdenada,
         statusDaData,
         eGestorOperacional,
         edicaoBloqueada,
+        somenteConsulta,
         funcaoObterJanelaDeEdicao,
         aoSelecionarStatusDaTabela,
         aoAtualizarObservacaoDaTabela,
@@ -658,6 +696,7 @@ export const TabelaFrequencia = memo(
         statusDaData,
         eGestorOperacional,
         edicaoBloqueada,
+        somenteConsulta,
         funcaoObterJanelaDeEdicao,
         aoSelecionarStatusDaTabela,
         aoAtualizarObservacaoDaTabela,
@@ -714,7 +753,7 @@ export const TabelaFrequencia = memo(
           </div>
         </div>
 
-        {pendenciasSemIdentidadeCanonica > 0 && (
+        {!somenteConsulta && pendenciasSemIdentidadeCanonica > 0 && (
           <div className={estilos.avisoContratoCanonico} role="status">
             <AlertCircle size={16} />
             <span>

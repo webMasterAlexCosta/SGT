@@ -1,4 +1,4 @@
-# SGT/GTRAT React — gestão operacional 1.4.4-operacional.20261101
+# SGT/GTRAT React — gestão operacional 1.4.5
 
 > **Entrada de módulo. Projeto em desenvolvimento, sem homologação integral de produção.** Consulte o [estado atual](../DOCUMENTACAO/ESTADO_ATUAL.md) e o README da raiz. Trechos de preparação/entrega abaixo identificam suas campanhas e não concedem conclusão ou produção.
 
@@ -36,11 +36,13 @@ npm run sync:java:check
 
 A regressão Vitest é executada em lotes sequenciais de cinco ou dez arquivos no ambiente compartilhado. Os recibos registram cada comando, horário, saída, testes e XML; um lote não iniciado por exclusão mútua não conta como teste ou skip. A compilação verifica `strict`, `noImplicitAny` e `strictNullChecks`, sem supressões globais.
 
-`npm run dev` preserva HMR em `127.0.0.1:5173`, com proxy `/api` e `/config.json` para `127.0.0.1:5000`. `npm run sync:java:check` apenas confere o dist e o destino. `sync:java` e `build:java` executam a cópia explicitamente; a frente frontend não os executa. A integração final no static/JAR cabe ao orquestrador.
+`npm run dev` preserva HMR em `127.0.0.1:5173`, com proxy `/api` e `/config.json` para `127.0.0.1:5000`. `npm run sync:java:check` confere o dist, o destino e o manifesto sem escrever. `sync:java` e `build:java` executam a sincronização explicitamente: só retiram arquivos de gerações Vite registrados e com conteúdo conferido. A integração final cabe ao orquestrador. Veja [o procedimento e o cuidado com abas antigas](documentacao/SINCRONIZACAO_STATIC_JAVA.md).
 
 Os guias, supervisores e recibos antigos que exigem MySQL pertencem ao acervo histórico. Eles não são os comandos de execução desta etapa PostgreSQL e não devem ser usados para interpretar a validação atual.
 
 ## Verificação e evidências
+
+O [manual de uso integrado](documentacao/MANUAL_USO_PERFIS.md) descreve a cobertura por perfil, a manutenção do conteúdo e o roteiro de aceite no navegador.
 
 - `test/`: suíte permanente, incluindo as regressões anteriores e os cenários desta evolução.
 - `test/remocao-governanca.test.jsx`: remoção de rotas/menus/consultas antigas e preservação do cadastro de empresa, perfil, senha, CSRF, paginação, erros e invalidação de sessão.

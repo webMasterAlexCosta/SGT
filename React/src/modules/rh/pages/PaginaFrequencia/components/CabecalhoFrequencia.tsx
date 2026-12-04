@@ -73,6 +73,10 @@ export const CabecalhoFrequencia = memo(({
   const rotuloSalvar = estaSalvando
     ? total > 0 ? `ENVIANDO ${percentual}%` : "ENVIANDO..."
     : "SALVAR ALTERAÇÕES";
+  const dataNavegavel = Boolean(dataReferencia) && statusDaData?.reason !== "invalid";
+  const mensagemDataInvalida = statusDaData?.reason === "future"
+    ? "Data futura não permitida. Regras de retroatividade são validadas pelo backend."
+    : "Informe uma data válida para consultar a frequência.";
 
   return (
     <>
@@ -109,7 +113,7 @@ export const CabecalhoFrequencia = memo(({
         <div className={estilos.acoesCabecalho}>
           <div className={estilos.grupoNavegacaoData}>
             <EnvolucroDica tooltip="Ir para o dia anterior" position="bottom" wrapperClass={estilos.envoltorioDicaData}>
-              <button type="button" aria-label="Ir para o dia anterior" disabled={estaSalvando} onClick={() => aoMudarDataPorBotoes(-1)} className={`${estilos.botaoNavegacaoData} ${estilos.botaoNavEsquerda}`}>
+              <button type="button" aria-label="Ir para o dia anterior" disabled={estaSalvando || !dataNavegavel} onClick={() => aoMudarDataPorBotoes(-1)} className={`${estilos.botaoNavegacaoData} ${estilos.botaoNavEsquerda}`}>
                 <ChevronLeft size={18} />
               </button>
             </EnvolucroDica>
@@ -127,25 +131,27 @@ export const CabecalhoFrequencia = memo(({
               </div>
             </EnvolucroDica>
             <EnvolucroDica tooltip="Ir para o próximo dia" position="bottom" wrapperClass={estilos.envoltorioDicaData}>
-              <button type="button" aria-label="Ir para o próximo dia" disabled={estaSalvando} onClick={() => aoMudarDataPorBotoes(1)} className={`${estilos.botaoNavegacaoData} ${estilos.botaoNavDireita}`}>
+              <button type="button" aria-label="Ir para o próximo dia" disabled={estaSalvando || !dataNavegavel} onClick={() => aoMudarDataPorBotoes(1)} className={`${estilos.botaoNavegacaoData} ${estilos.botaoNavDireita}`}>
                 <ChevronRight size={18} />
               </button>
             </EnvolucroDica>
           </div>
 
-          <Botao
-            onClick={aoIniciarSalvamentoGlobal}
-            variant="primary"
-            className={!statusDaData?.valid ? estilos.botaoSalvarInvalido : ""}
-            disabled={edicaoBloqueada || estaSalvando || estaCarregando || !Array.isArray(listaDeFrequencia) || listaDeFrequencia.length === 0 || !statusDaData?.valid}
-            tooltip={!statusDaData?.valid ? "Data futura não permitida" : "Enviar somente alterações explícitas pelo contrato canônico de frequência"}
-            tooltipPosition="bottom"
-          >
-            <div data-tour="freq-save" className={estilos.conteudoBotaoSalvar}>
-              {estaSalvando ? <LoaderCircle size={18} className={estilos.iconeGirando} /> : <ShieldCheck size={18} className={estilos.iconeBotaoSalvar} />}
-              {rotuloSalvar}
-            </div>
-          </Botao>
+          {edicaoBloqueada ? <span>Somente leitura</span> : (
+            <Botao
+              onClick={aoIniciarSalvamentoGlobal}
+              variant="primary"
+              className={!statusDaData?.valid ? estilos.botaoSalvarInvalido : ""}
+              disabled={estaSalvando || estaCarregando || !Array.isArray(listaDeFrequencia) || listaDeFrequencia.length === 0 || !statusDaData?.valid}
+              tooltip={!statusDaData?.valid ? mensagemDataInvalida : "Enviar somente alterações explícitas pelo contrato canônico de frequência"}
+              tooltipPosition="bottom"
+            >
+              <div data-tour="freq-save" className={estilos.conteudoBotaoSalvar}>
+                {estaSalvando ? <LoaderCircle size={18} className={estilos.iconeGirando} /> : <ShieldCheck size={18} className={estilos.iconeBotaoSalvar} />}
+                {rotuloSalvar}
+              </div>
+            </Botao>
+          )}
         </div>
       </div>
 
@@ -173,7 +179,7 @@ export const CabecalhoFrequencia = memo(({
             <CalendarX size={24} className={estilos.iconeFaixaErro} />
             <div>
               <h3 className={estilos.tituloFaixaErro}>Data indisponível</h3>
-              <p className={estilos.textoFaixaErro}>Data futura não permitida. Regras de retroatividade são validadas pelo backend.</p>
+              <p className={estilos.textoFaixaErro}>{mensagemDataInvalida}</p>
             </div>
           </div>
           <div className={estilos.emblemaFaixaErro}>SOMENTE LEITURA</div>

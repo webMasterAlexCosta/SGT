@@ -22,7 +22,7 @@ beforeEach(() => {
   observador.modelo = {
     estado: { dataReferenciaAtiva: '2026-11-06', statusDaDataValidada: { valid: true, reason: '' },
       listaDaFrequencia: [], listaDaFrequenciaFiltradaNaMemoria: [], estadoDoModalParcial: {} },
-    filtros: { lotacaoSelecionadaPeloUsuario: '46', turnoSelecionadoPeloUsuario: '730' },
+    filtros: { lotacaoSelecionadaPeloUsuario: '46', turnoSelecionadoPeloUsuario: '730', recorteConsultaPronto: true },
     acoes: { solicitarCriacaoDoFechamento: observador.criar, solicitarCancelamentoDoFechamento: observador.cancelar,
       solicitarReprocessamentoDoFechamento: observador.reprocessar, recuperarFechamentoAtual: observador.atualizar },
     auth: { podeRealizarFrequencias: true }, utilitarios: {}, ModalConfirmacao: () => null,

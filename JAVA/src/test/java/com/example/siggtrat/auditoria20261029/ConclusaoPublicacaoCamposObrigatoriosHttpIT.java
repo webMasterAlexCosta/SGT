@@ -75,8 +75,11 @@ class ConclusaoPublicacaoCamposObrigatoriosHttpIT extends ContratosHttpBase {
         // O controle positivo difere somente no campo omitido, comprovando que
         // a preparação satisfaz as demais condições e a recusa não é incidental.
         if (ausente.equals("referenciaSei")) publicar.put("referenciaSei", "SEI-OBRIGATORIO-ISOLADO");
-        else executar(c.localA, put(base(id)).contentType(MediaType.APPLICATION_JSON).content(json(completo)), 200,
-                "CON008 completar somente o campo ausente mantém a mesma preparação");
+        else {
+            var leitura = consultar(c.localA, base(id), "versão atual da preparação");
+            executar(c.localA, put(base(id)).contentType(MediaType.APPLICATION_JSON).content(json(edicaoRascunho(completo, leitura))),
+                    200, "CON008 completar somente o campo ausente mantém a mesma preparação");
+        }
         enviar(c.localA, base(id) + "/publicar", publicar, 200,
                 "CON008 a mesma preparação torna-se publicável após completar " + ausente);
         emTransacao(() -> {

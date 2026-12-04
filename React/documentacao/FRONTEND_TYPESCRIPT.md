@@ -10,7 +10,7 @@ O exemplo `.env.example` contém apenas configuração pública. Copie os valore
 
 `npm run typecheck` verifica os tipos; `npm run build` exige essa verificação antes do Vite. O build não comprova navegador ou integração de sessão real. As regressões Vitest devem rodar em lotes sequenciais de cinco ou dez arquivos neste ambiente compartilhado.
 
-`npm run sync:java:check` confere o destino e o dist sem copiar. `npm run sync:java` copia explicitamente o dist compilado para `JAVA/src/main/resources/static`, sem apagar outros recursos Java. `npm run build:java` encadeia build e sincronização. Esta frente frontend não executa esses comandos de cópia: a integração final React → static → Maven/JAR cabe ao orquestrador.
+`npm run sync:java:check` confere o destino, o dist e o manifesto sem escrever. `npm run sync:java` sincroniza explicitamente o dist compilado para `JAVA/src/main/resources/static`, retirando somente gerações Vite registradas com hash conferido. `npm run build:java` encadeia build e sincronização. A integração final React → static → Maven/JAR cabe ao orquestrador; veja [procedimento, bloqueios e rollback](SINCRONIZACAO_STATIC_JAVA.md).
 
 Os contratos de `src/contracts/java.ts` espelham os DTOs e enums Java; a evidência desta execução mantém o mapa de fontes e seus hashes. `CivilDate` corresponde a LocalDate, `Instant` carrega offset, e LocalDateTime permanece distinto. `RequestOptions`, `HttpContext<T>` e `HttpError` descrevem o transporte normalizado: os serviços recebem dados ou contexto, nunca AxiosResponse.
 

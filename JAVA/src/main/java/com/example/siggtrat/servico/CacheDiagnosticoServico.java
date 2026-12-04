@@ -4,11 +4,13 @@ import com.example.siggtrat.configuracao.NomesCache;
 import com.example.siggtrat.dto.CacheDiagnosticoDTO;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.cache.CacheManager;
+import org.springframework.data.redis.cache.RedisCacheManager;
 import org.springframework.data.redis.connection.RedisConnection;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.stereotype.Service;
 
 import java.util.Arrays;
+import java.util.List;
 
 @Service
 public class CacheDiagnosticoServico implements com.example.siggtrat.diagnostico.DiagnosticoOperacao {
@@ -30,14 +32,18 @@ public class CacheDiagnosticoServico implements com.example.siggtrat.diagnostico
 
     public CacheDiagnosticoDTO status() {
         String cacheManagerNome = cacheManager.getClass().getSimpleName();
-        boolean redisConfigurado = cacheManager.getClass().getName().contains("Redis");
+        if (!(cacheManager instanceof RedisCacheManager)) {
+            // Cache desativado não significa Redis inacessível. Nem resolvemos
+            // o provider: diagnóstico não deve abrir a conexão nesse modo.
+            return new CacheDiagnosticoDTO(cacheManagerNome, false, List.of(), false, null, null);
+        }
         var caches = Arrays.asList(NomesCache.CACHES_NEGOCIO);
 
         RedisConnectionFactory factory = redisConnectionFactoryProvider.getIfAvailable();
         if (factory == null) {
             return new CacheDiagnosticoDTO(
                     cacheManagerNome,
-                    redisConfigurado,
+                    true,
                     caches,
                     false,
                     null,
@@ -51,7 +57,7 @@ public class CacheDiagnosticoServico implements com.example.siggtrat.diagnostico
             String ping = connection.ping();
             return new CacheDiagnosticoDTO(
                     cacheManagerNome,
-                    redisConfigurado,
+                    true,
                     caches,
                     "PONG".equalsIgnoreCase(ping),
                     ping,
@@ -60,7 +66,7 @@ public class CacheDiagnosticoServico implements com.example.siggtrat.diagnostico
         } catch (RuntimeException exception) {
             return new CacheDiagnosticoDTO(
                     cacheManagerNome,
-                    redisConfigurado,
+                    true,
                     caches,
                     false,
                     null,

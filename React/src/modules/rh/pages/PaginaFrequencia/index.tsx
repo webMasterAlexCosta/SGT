@@ -20,7 +20,9 @@ const ComponenteModalParcial = lazy(() =>
   })),
 );
 
-const PASSOS_DO_TOUR_INFO = [
+type PassosTour = React.ComponentProps<typeof ComponenteTourGuiado>['passos'];
+
+const PASSOS_DO_TOUR_INFO: PassosTour = [
   {
     id: "freq-header",
     title: "Data de Lançamento",
@@ -39,8 +41,14 @@ const PASSOS_DO_TOUR_INFO = [
   {
     id: "freq-save",
     title: "Gravação Integrada",
-    text: 'Importante! Após preencher todos os pontos, não esqueça de clicar neste botão para "Salvar Tudo" e oficializar a frequência no sistema.',
+    text: "Revise somente as linhas que deseja alterar e selecione SALVAR ALTERAÇÕES. Aguarde a confirmação e confira na grade se a mudança foi gravada no mesmo recorte.",
   },
+];
+
+const PASSOS_DO_TOUR_CONSULTA: PassosTour = [
+  { id: "freq-header", title: "Data da frequência", text: "Escolha o dia que deseja consultar." },
+  { id: "freq-filters", title: "Lotação e turno", text: "Escolha uma lotação do seu escopo e um turno associado. Ao trocar de lotação, confira o turno antes de consultar." },
+  { id: "freq-table", title: "Quadro de frequência", text: "Confira a situação e as observações dos colaboradores. Seu perfil pode consultar, mas não editar os registros." },
 ];
 
 export const PaginaFrequencia = () => {
@@ -54,15 +62,17 @@ export const PaginaFrequencia = () => {
 
       <Suspense fallback={null}>
         <ComponenteTourGuiado
-          passos={PASSOS_DO_TOUR_INFO}
+          passos={auth.podeRealizarFrequencias ? PASSOS_DO_TOUR_INFO : PASSOS_DO_TOUR_CONSULTA}
           aberto={tourAberto}
           aoFechar={() => setTourAberto(false)}
         />
-        <ComponenteModalParcial
-          dadosModalParcial={estado.estadoDoModalParcial}
-          aoAlterarModalParcial={acoes.setEstadoDoModalParcial}
-          aoConfirmarParcial={acoes.validarFechamentoEConfirmacaoDoModalParcial}
-        />
+        {auth.podeRealizarFrequencias && (
+          <ComponenteModalParcial
+            dadosModalParcial={estado.estadoDoModalParcial}
+            aoAlterarModalParcial={acoes.setEstadoDoModalParcial}
+            aoConfirmarParcial={acoes.validarFechamentoEConfirmacaoDoModalParcial}
+          />
+        )}
       </Suspense>
 
       <CabecalhoFrequencia
@@ -88,14 +98,14 @@ export const PaginaFrequencia = () => {
       <FiltrosFrequencia
         eGestorOperacional={auth.eGestorOperacional}
         eGestorGestaoLocal={auth.eGestorGestaoLocal}
-        escoposDoUsuario={filtros.escoposLiberadosDoUsuario}
+        mostrarFiltrosOrganizacionais={filtros.mostrarFiltrosOrganizacionais}
         listaDeContratos={filtros.contratosBaixados}
         listaDeLotacoesDisponiveis={filtros.listaLotacoesVisiveisAoUsuario}
         listaDeTurnosDisponiveis={filtros.listaTurnosVisiveisAoUsuario}
         contratosSelecionados={filtros.contratosSelecionadosPeloUsuario}
         aoMudarContratos={acoes.setContratosSelecionadosPeloUsuario}
         lotacaoSelecionada={filtros.lotacaoSelecionadaPeloUsuario}
-        aoMudarLotacao={acoes.setLotacaoSelecionadaPeloUsuario}
+        aoMudarLotacao={acoes.selecionarLotacao}
         turnoSelecionado={filtros.turnoSelecionadoPeloUsuario}
         aoMudarTurno={acoes.setTurnoSelecionadoPeloUsuario}
         termoDeBuscaGlobal={filtros.termoDeBuscaDigitado}
@@ -127,7 +137,7 @@ export const PaginaFrequencia = () => {
         erro={estado.erroFechamento}
         podeGerenciar={auth.podeRealizarFrequencias}
         dataValida={Boolean(estado.dataReferenciaAtiva && estado.statusDaDataValidada.valid)}
-        filtrosProntos={Boolean(filtros.lotacaoSelecionadaPeloUsuario && filtros.turnoSelecionadoPeloUsuario)}
+        filtrosProntos={filtros.recorteConsultaPronto}
         possuiRascunhos={Boolean(estado.listaDaFrequencia.some((linha) => linha.alterado))}
         aoCriar={acoes.solicitarCriacaoDoFechamento}
         aoCancelar={acoes.solicitarCancelamentoDoFechamento}
@@ -142,6 +152,7 @@ export const PaginaFrequencia = () => {
         listaDeFrequencia={estado.listaDaFrequenciaFiltradaNaMemoria}
         statusDaData={estado.statusDaDataValidada}
         eGestorOperacional={auth.eGestorOperacional}
+        somenteConsulta={!auth.podeRealizarFrequencias}
         edicaoBloqueada={estado.indicadorSalvamento || !auth.podeRealizarFrequencias}
         aoSelecionarStatusDaTabela={
           acoes.invocarMudancaDeStatusDoUsuarioNaTabela

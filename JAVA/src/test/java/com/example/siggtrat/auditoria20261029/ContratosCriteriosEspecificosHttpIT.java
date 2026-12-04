@@ -31,8 +31,9 @@ class ContratosCriteriosEspecificosHttpIT extends ContratosHttpBase {
         var primeiro = rascunho(c, "PUT-A-" + UUID.randomUUID().toString().substring(0, 8), 5, inicio, inicio.plusMonths(2));
         var segundo = rascunho(c, "PUT-B-" + UUID.randomUUID().toString().substring(0, 8), 5, inicio, inicio.plusMonths(2));
         long a = enviar(c.localA, "/api/contratos", primeiro, 201, "CON002 primeiro rascunho").path("id").asLong();
-        long b = enviar(c.localA, "/api/contratos", segundo, 201, "CON002 segundo rascunho").path("id").asLong();
-        executar(c.localA, put(base(b)).contentType(MediaType.APPLICATION_JSON).content(json(primeiro)), 409,
+        var rascunhoB = enviar(c.localA, "/api/contratos", segundo, 201, "CON002 segundo rascunho");
+        long b = rascunhoB.path("id").asLong();
+        executar(c.localA, put(base(b)).contentType(MediaType.APPLICATION_JSON).content(json(edicaoRascunho(primeiro, rascunhoB))), 409,
                 "CON002 PUT duplicado não pode trocar a identidade do segundo rascunho");
         emTransacao(() -> {
             em.clear();

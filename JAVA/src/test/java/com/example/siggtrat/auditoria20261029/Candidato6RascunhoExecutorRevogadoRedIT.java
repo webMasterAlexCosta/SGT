@@ -56,8 +56,9 @@ class Candidato6RascunhoExecutorRevogadoRedIT extends ContratosHttpBase {
         var inicio = RelogioSistema.hoje().plusDays(10);
         var dados = rascunho(c, "RASC-REVOG-" + UUID.randomUUID(), 5, inicio, inicio.plusDays(30));
         dados.put("descricao", "Preparação original que deve sobreviver à revogação");
-        long contratoId = enviar(c.localA, "/api/contratos", dados, 201,
-                "Controle positivo: Gestor ativo cria rascunho isolado, nunca publicado").path("id").asLong();
+        var rascunho = enviar(c.localA, "/api/contratos", dados, 201,
+                "Controle positivo: Gestor ativo cria rascunho isolado, nunca publicado");
+        long contratoId = rascunho.path("id").asLong();
         enviar(c.localA, base(contratoId) + "/composicoes", composicao(c, c.cargoA.getId(), 5), 201,
                 "Dependência exclusiva de preparação deve permanecer se a escrita for recusada");
         Estado antes = estado(contratoId);
@@ -69,7 +70,8 @@ class Candidato6RascunhoExecutorRevogadoRedIT extends ContratosHttpBase {
 
         dados.put("descricao", "Tentativa de alterar preparação após revogação commitada");
         var pedido = operacao.equals("PUT")
-                ? autenticar(put(base(contratoId)).contentType(MediaType.APPLICATION_JSON).content(json(dados)), c.localA)
+                ? autenticar(put(base(contratoId)).contentType(MediaType.APPLICATION_JSON)
+                        .content(json(edicaoRascunho(dados, rascunho))), c.localA)
                 : autenticar(delete(base(contratoId)), c.localA);
         var pool = Executors.newFixedThreadPool(2);
         CountDownLatch liberarContrato = new CountDownLatch(1);

@@ -42,6 +42,13 @@ public class AssinaturaImpactoVinculoServico implements com.example.siggtrat.dia
     /** Valores que a publicação vai congelar, distintos da fotografia ainda em preparação. */
     public List<String> partesDaConfiguracaoPublicacao(Long contratoId) {
         List<String> partes = new ArrayList<>();
+        // A fotografia registra a exigência do Tipo mesmo quando o rascunho
+        // não muda. Na confirmação, a validação do Tipo já o relê sob lock.
+        adicionar(partes, "tipo-publicacao", em.createQuery("""
+                select t.id,t.version,t.matriculaVinculoObrigatoria
+                from Contrato c join c.tipoContratacao t
+                where c.id=:contrato and t.id>:apos order by t.id
+                """, Object[].class).setParameter("contrato", contratoId));
         adicionar(partes, "configuracao-publicacao", em.createQuery("""
                 select c.id,c.lotacao.nome,c.lotacao.municipio,c.jornada.descricao,c.cargo.nome
                 from ComposicaoContratual c where c.contrato.id=:contrato and c.id>:apos order by c.id

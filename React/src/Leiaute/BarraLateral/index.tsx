@@ -3,6 +3,7 @@ import { useLocation } from "react-router-dom";
 import {
   AlertOctagon,
   AlertTriangle,
+  BookOpen,
   Briefcase,
   Building2,
   CalendarCheck,
@@ -25,6 +26,7 @@ import Homologacao from "../../core/ui/Homologacao.tsx";
 import logoGestaoLocal from "../../assets/logo-siggtrat.png";
 import { CONFIG } from "../../core/config";
 import { rotuloPerfil } from "../../core/security/roles";
+import { ROTA_MANUAL } from "../../modules/manual/acessoManual";
 import { formatarGestorEstadual, formatarGestaoLocal } from "../../core/formatters/nomenclaturaGestao.ts";
 import { ItemNavegacao } from "./components/ItemNavegacao";
 import { SecaoMenu } from "./components/SecaoMenu";
@@ -207,6 +209,7 @@ const BarraLateral = ({
         )}
 
         <div className={estilos.linhaDivisoria} />
+        {permissoes.manual && <ItemNavegacao icone={BookOpen} rotulo="Manual de uso" id={ROTA_MANUAL} ativo={localizacao.pathname === ROTA_MANUAL} aoNavegar={onNavigate} />}
         <ItemNavegacao icone={UserCog} rotulo="Meu perfil" id="/perfil" ativo={localizacao.pathname === "/perfil"} aoNavegar={onNavigate} />
       </nav>
 

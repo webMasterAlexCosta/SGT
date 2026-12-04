@@ -24,7 +24,7 @@ class ContratosCrudHttpIT extends ContratosHttpBase {
         long id = vazio.path("id").asLong();
         assertThat(vazio.path("estadoNegocial").asText()).isEqualTo("RASCUNHO");
         var body = rascunho(c, numero, 10, inicio, fim);
-        JsonNode editado = dados(executar(c.localA, put(base(id)).contentType(MediaType.APPLICATION_JSON).content(json(body)),
+        JsonNode editado = dados(executar(c.localA, put(base(id)).contentType(MediaType.APPLICATION_JSON).content(json(edicaoRascunho(body, vazio))),
                 200, "CON-002 número/ano do rascunho editáveis"));
         assertThat(editado.path("numeroContrato").asText()).isEqualTo(numero.toUpperCase(java.util.Locale.ROOT));
         assertThat(editado.path("anoContrato").asInt()).isEqualTo(inicio.getYear());
@@ -54,11 +54,13 @@ class ContratosCrudHttpIT extends ContratosHttpBase {
         var inicio = RelogioSistema.hoje().plusDays(2);
         var body = rascunho(c, "PUB-" + UUID.randomUUID().toString().substring(0, 8), 10, inicio, inicio.plusDays(60));
         body.remove("nomeFantasiaEmpresa");
-        long id = enviar(c.localA, "/api/contratos", body, 201, "CON-008 rascunho sem empresa completa").path("id").asLong();
+        JsonNode rascunho = enviar(c.localA, "/api/contratos", body, 201, "CON-008 rascunho sem empresa completa");
+        long id = rascunho.path("id").asLong();
         var publicar = mapa("referenciaSei", "SEI-PUB", "dataPublicacao", RelogioSistema.hoje());
         enviar(c.localA, base(id) + "/publicar", publicar, 400, "EMP-001 nome fantasia obrigatório");
         body.put("nomeFantasiaEmpresa", "Original");
-        executar(c.localA, put(base(id)).contentType(MediaType.APPLICATION_JSON).content(json(body)), 200, "EMP-001 completa empresa antes da publicação");
+        executar(c.localA, put(base(id)).contentType(MediaType.APPLICATION_JSON).content(json(edicaoRascunho(body, rascunho))),
+                200, "EMP-001 completa empresa antes da publicação");
         long comp = enviar(c.localA, base(id) + "/composicoes", composicao(c, c.cargoA.getId(), 9), 201, "CMP-003 preparação soma divergente").path("id").asLong();
         enviar(c.localA, base(id) + "/publicar", publicar, 400, "CMP-003 publicação bloqueia soma divergente");
         executar(c.localA, put(base(id) + "/composicoes/" + comp).contentType(MediaType.APPLICATION_JSON)

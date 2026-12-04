@@ -2,7 +2,6 @@ import { observarFalha } from '../../../../core/http/falhaObservada';
 import type { ContractView } from '../../../../contracts/opcoes-apresentacao';
 import type { ContractForm, ContractActionPayload, ContractActionState } from '../../../../contracts/contratos';
 
-import type { MutableForm } from '../../../../contracts/formularios';
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Eye } from "lucide-react";
 import { ServicoContrato } from "../../../../services/admin/ServicoContrato";
@@ -34,6 +33,7 @@ const ServicoTipoContratacao = ServicoRecursoGenerico("/tipos-contratacao");
 
 const FORMULARIO_VAZIO = Object.freeze({
   id: "",
+  version: null,
   numeroContrato: "",
   anoContrato: "",
   descricao: "",
@@ -45,7 +45,7 @@ const FORMULARIO_VAZIO = Object.freeze({
   cnpjEmpresa: "",
   razaoSocialEmpresa: "",
   nomeFantasiaEmpresa: "",
-  matriculaVinculoObrigatoria: false,
+  matriculaVinculoObrigatoria: null,
 });
 
 export const PaginaContratos = () => {
@@ -59,6 +59,7 @@ export const PaginaContratos = () => {
   const [salvando, setSalvando] = useState(false);
   const [modalAberto, setModalAberto] = useState(false);
   const [dadosFormulario, setDadosFormulario] = useState<ContractForm>({ ...FORMULARIO_VAZIO });
+  const [edicaoDesatualizada, setEdicaoDesatualizada] = useState(false);
 
   const [detalheAberto, setDetalheAberto] = useState(false);
   const [contratoDetalhe, setContratoDetalhe] = useState<(import("../../../../contracts/opcoes-apresentacao").ContractView) | null>(null);
@@ -154,7 +155,11 @@ export const PaginaContratos = () => {
     gestaoLocalId: gestaoLocalDoUsuario.id ? String(gestaoLocalDoUsuario.id) : (gestoesLocais.length === 1 ? String(gestoesLocais[0].id) : ""),
   }), [gestaoLocalDoUsuario.id, gestoesLocais]);
 
-  const abrirNovoContrato = () => { setDadosFormulario(criarFormularioVazio()); setModalAberto(true); };
+  const abrirNovoContrato = () => {
+    setEdicaoDesatualizada(false);
+    setDadosFormulario(criarFormularioVazio());
+    setModalAberto(true);
+  };
 
   const abrirEdicaoDoContrato = (contrato: ContractView) => {
     if (!podeGerenciar || !ehRascunho(contrato)) {
@@ -165,13 +170,15 @@ export const PaginaContratos = () => {
     invalidarPosicaoTemporal();
     setCarregandoDetalhe(false);
     setDetalheAberto(false);
+    setEdicaoDesatualizada(false);
     setDadosFormulario({
       ...FORMULARIO_VAZIO,
       ...contrato,
+      version: contrato.version ?? null,
       numeroContrato: contrato.numeroContrato || "", descricao: contrato.descricao || "",
       cnpjEmpresa: contrato.cnpjEmpresa || "", razaoSocialEmpresa: contrato.razaoSocialEmpresa || "",
       nomeFantasiaEmpresa: contrato.nomeFantasiaEmpresa || "", efetivoPrevisto: contrato.efetivoPrevisto || 0,
-      matriculaVinculoObrigatoria: Boolean(contrato.matriculaVinculoObrigatoria),
+      matriculaVinculoObrigatoria: contrato.matriculaVinculoObrigatoria ?? null,
       anoContrato: contrato.anoContrato ?? "",
       tipoContratacaoId: contrato.tipoContratacaoId ? String(contrato.tipoContratacaoId) : "",
       gestaoLocalId: contrato.gestaoLocalId ? String(contrato.gestaoLocalId) : "",
@@ -184,10 +191,11 @@ export const PaginaContratos = () => {
   const fecharModal = useCallback(() => {
     if (salvando) return;
     setModalAberto(false);
+    setEdicaoDesatualizada(false);
     setDadosFormulario(criarFormularioVazio());
   }, [criarFormularioVazio, salvando]);
 
-  const alterarCampoDoFormulario = useCallback((campo: string, valor: string | number | boolean) => setDadosFormulario((estado) => ({ ...estado, [campo]: valor })), []);
+  const alterarCampoDoFormulario = useCallback((campo: string, valor: string | number | boolean | null) => setDadosFormulario((estado) => ({ ...estado, [campo]: valor })), []);
 
   const validarRascunho = () => {
     if (dadosFormulario.anoContrato && (Number(dadosFormulario.anoContrato) < 1900 || Number(dadosFormulario.anoContrato) > 9999)) return "Informe um ano entre 1900 e 9999.";
@@ -199,25 +207,37 @@ export const PaginaContratos = () => {
 
   const salvarContrato = async (evento: React.FormEvent<HTMLFormElement>) => {
     evento.preventDefault();
-    if (!podeGerenciar || salvando) return;
+    if (!podeGerenciar || salvando || edicaoDesatualizada) return;
     const mensagem = validarRascunho();
     if (mensagem) { notificar("warning", mensagem); return; }
     const gestaoLocalId = gestaoLocalDoUsuario.id || dadosFormulario.gestaoLocalId;
     if (!gestaoLocalId) { notificar("warning", "A Gestão Local responsável é obrigatória."); return; }
-    const payload = prepararContratoRascunho(dadosFormulario, gestaoLocalId);
-    const estaEditando = Boolean(dadosFormulario.id);
+    const { id: idEdicao, versaoEsperada, ...payload } = prepararContratoRascunho(dadosFormulario, gestaoLocalId);
+    if (idEdicao != null && versaoEsperada == null) {
+      notificar("warning", "Não foi possível identificar a versão do rascunho. Atualize a lista e reabra o formulário.");
+      return;
+    }
 
     await confirmarComSenha({
-      titulo: estaEditando ? "Confirmar alteração do rascunho" : "Confirmar criação do rascunho",
+      titulo: idEdicao != null ? "Confirmar alteração do rascunho" : "Confirmar criação do rascunho",
       mensagem: "Rascunhos podem estar incompletos. A publicação fará a validação integral do contrato.",
       acao: async (senhaConfirmacao) => {
         setSalvando(true);
         try {
-          if (estaEditando) await ServicoContrato.atualizar(dadosFormulario.id, payload, { senhaConfirmacao });
+          if (idEdicao != null && versaoEsperada != null) {
+            await ServicoContrato.atualizar(idEdicao, { ...payload, versaoEsperada }, { senhaConfirmacao });
+          }
           else await ServicoContrato.criar(payload, { senhaConfirmacao });
           setModalAberto(false);
           setDadosFormulario(criarFormularioVazio());
           await carregarDados();
+        } catch (erroOriginal) {
+          const erro = observarFalha(erroOriginal);
+          if (idEdicao == null || erro.status !== 409 || erro.code !== "CONTRACT_DRAFT_VERSION_CONFLICT") throw erroOriginal;
+          setEdicaoDesatualizada(true);
+          fecharConfirmacaoSenha();
+          // Atualiza só a lista atrás do diálogo, nunca a revisão nem a digitação do formulário aberto.
+          void carregarDados();
         } finally { setSalvando(false); }
       },
     });
@@ -351,7 +371,7 @@ export const PaginaContratos = () => {
       <FiltrosContratos termoBusca={termoBusca} filtroStatus={filtroStatus} filtroUf={filtroUf} filtroGestaoLocal={filtroGestaoLocal} filtroVigencia={filtroVigencia} ufsDisponiveis={ufsDisponiveis} gestoesLocaisDisponiveis={gestoesLocaisDisponiveis} mostrarFiltroGestaoLocal={!perfilGestaoLocal} totalEncontrado={contratosFiltrados.length} aoAlterarBusca={setTermoBusca} aoAlterarStatus={setFiltroStatus} aoAlterarUf={setFiltroUf} aoAlterarGestaoLocal={setFiltroGestaoLocal} aoAlterarVigencia={setFiltroVigencia} aoLimparFiltros={limparFiltros}/>
       <ListaContratos contratos={contratosFiltrados} carregando={carregando} podeGerenciar={podeGerenciar} aoDetalhar={abrirDetalhes} aoEditar={abrirEdicaoDoContrato} aoExcluir={descartarRascunho}/>
 
-      <ModalContrato aberto={modalAberto} dadosFormulario={dadosFormulario} gestoesLocais={gestoesLocais} tiposContratacao={tiposContratacao} acessoGlobal={!gestaoLocalDoUsuario.id} gestaoLocalDoUsuario={gestaoLocalDoUsuario} salvando={salvando} aoAlterarCampo={alterarCampoDoFormulario} aoFechar={fecharModal} aoSalvar={salvarContrato}/>
+      <ModalContrato aberto={modalAberto} dadosFormulario={dadosFormulario} gestoesLocais={gestoesLocais} tiposContratacao={tiposContratacao} acessoGlobal={!gestaoLocalDoUsuario.id} gestaoLocalDoUsuario={gestaoLocalDoUsuario} salvando={salvando} edicaoDesatualizada={edicaoDesatualizada} aoAlterarCampo={alterarCampoDoFormulario} aoFechar={fecharModal} aoSalvar={salvarContrato}/>
       <ModalDetalhesContrato aberto={detalheAberto} contrato={contratoDetalhe} eventos={eventos} precedencias={precedencias} versoes={versoes} carregando={carregandoDetalhe} erroCarregamento={erroDetalhe} podeGerenciar={podeGerenciar} posicaoTemporal={posicaoTemporal} consultandoTemporal={consultandoTemporal} aoConsultarTemporal={consultarTemporal} aoEditar={abrirEdicaoDoContrato} aoAcao={abrirAcaoCicloVida} aoFechar={fecharDetalhes} aoAtualizarContrato={() => { if (contratoDetalhe?.id) return carregarDetalhes(contratoDetalhe.id); }}/>
       <ModalAcaoContrato aberto={Boolean(acaoAtual)} tipoAcao={acaoAtual?.tipo} contrato={acaoAtual?.contrato} processando={processandoAcao} aoFechar={() => !processandoAcao && setAcaoAtual(null)} aoConfirmar={executarAcaoCicloVida}/>
     </div>
