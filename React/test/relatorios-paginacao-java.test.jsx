@@ -17,6 +17,8 @@ import { PaginaRelatorioAbsenteismo } from '../src/modules/rh/pages/PaginaRelato
 let totalColaboradores;
 let contextosDoPrimeiro;
 let nomeAusente;
+let periodoAbs;
+let coberturaAbs;
 const paginarComoJava = params => {
   const tamanho = Math.min(Math.max(Number(params.size ?? 100), 25), 500);
   const totalPaginas = Math.ceil(totalColaboradores / tamanho);
@@ -30,6 +32,8 @@ beforeEach(() => {
   totalColaboradores = 31;
   contextosDoPrimeiro = 1;
   nomeAusente = false;
+  periodoAbs = null;
+  coberturaAbs = null;
   iniciarExportacao.mockReset().mockResolvedValue({ id: 'job-sintetico' });
   requisitar.mockReset().mockImplementation(async ({ url, params = {} }) => {
     if (url === '/relatorios/filtros') return {
@@ -51,9 +55,14 @@ beforeEach(() => {
     }
     if (url === '/relatorios/absenteismo/paginado') {
       const { ids, ...pagina } = paginarComoJava(params);
-      return { ...pagina, registros: ids.map(id => ({ empregadoId: id, nome: nomeAusente ? null : `Pessoa ${id}`, cargo: `Cargo ${id}`, lotacao: 'Lotação', turno: 'Diurno', diasTrabalhaveis: 20, faltas: 0, atestados: 0, dsrPerdido: 0, taxaIndividual: 0, disrupcao: 0 })) };
+      return { ...pagina, periodo: periodoAbs, registros: ids.flatMap(id => Array.from({ length: id === 1 ? contextosDoPrimeiro : 1 }, (_, contexto) => ({
+        empregadoId: id, nome: nomeAusente ? null : `Pessoa ${id}`,
+        cargo: id === 1 && contextosDoPrimeiro > 1 ? `Cargo histórico ${contexto + 1}` : `Cargo ${id}`,
+        lotacao: 'Lotação', turno: 'Diurno', diasTrabalhaveis: id === 1 && contexto > 0 ? 0 : 20,
+        faltas: 0, atestados: 0, dsrPerdido: 0, taxaIndividual: 0, disrupcao: 0,
+      }))) };
     }
-    if (url === '/relatorios/absenteismo/resumo') return { totalColaboradores, diasTrabalhaveis: totalColaboradores * 20, maioresTaxas: [] };
+    if (url === '/relatorios/absenteismo/resumo') return { totalColaboradores, diasTrabalhaveis: totalColaboradores * 20, maioresTaxas: [], periodo: periodoAbs, cobertura: coberturaAbs };
     throw new Error(`Consulta não prevista pela reprodução: ${url}`);
   });
 });
@@ -161,6 +170,35 @@ describe('Páginas visuais de cinco sobre os blocos Java de vinte e cinco', () =
       expect(screen.getByRole('table', { name: 'Contextos históricos — nome não informado no relatório' })).toBeInTheDocument();
     }
     expect(screen.queryByText('Pessoa 1')).not.toBeInTheDocument();
+  });
+
+  it('absenteísmo: explica cobertura provisória e preserva o mesmo corte, cada alocação e a ausência de base', async () => {
+    totalColaboradores = 6;
+    contextosDoPrimeiro = 2;
+    periodoAbs = { inicio: '2026-12-01', fim: '2026-12-31', dataCorte: '2026-12-03', periodoParcial: true };
+    coberturaAbs = { diasPrevistos: 7, diasComLancamento: 6, diasPendentes: 1, percentual: 85.71, provisorio: true };
+    render(<PaginaRelatorioAbsenteismo />);
+    fireEvent.click(screen.getByRole('button', { name: 'CALCULAR' }));
+    await screen.findByRole('heading', { name: 'Apuração provisória' });
+    await screen.findByText('6 de 7 dias previstos');
+    expect(screen.getByText(/1 sem lançamento/)).toHaveTextContent('Dia sem lançamento não conta como falta.');
+    expect(screen.getByText('Cargo histórico 1')).toBeVisible();
+    const semBase = screen.getByText('Cargo histórico 2').closest('tr');
+    expect(semBase).toHaveTextContent('Sem base');
+    expect(linhasPrincipais()).toHaveLength(6);
+    expect(requisitar).toHaveBeenCalledWith(expect.objectContaining({ url: '/relatorios/absenteismo/resumo', params: expect.objectContaining({ dataCorte: periodoAbs.dataCorte }) }));
+    fireEvent.click(screen.getByRole('button', { name: /Próxima/ }));
+    await screen.findByText('Pessoa 6');
+    expect(linhasPrincipais()).toHaveLength(1);
+    const paginas = requisitar.mock.calls.map(([pedido]) => pedido).filter(pedido => pedido.url === '/relatorios/absenteismo/paginado');
+    expect(paginas[0].params).not.toHaveProperty('dataCorte');
+    expect(paginas.at(-1).params.dataCorte).toBe(periodoAbs.dataCorte);
+    for (const [formato, titulo] of [['PDF', 'Exportar relatório de absenteísmo em PDF'], ['XLSX', 'Exportar relatório de absenteísmo em Excel (.xlsx)']]) {
+      fireEvent.click(screen.getByTitle(titulo));
+      await waitFor(() => expect(iniciarExportacao).toHaveBeenCalledWith(expect.objectContaining({
+        tipo: 'absenteismo', formato, totalEstimado: 6, parametros: expect.objectContaining({ dataCorte: periodoAbs.dataCorte }),
+      })));
+    }
   });
 
   it('a exportação mensal conserva os filtros completos, sem page/size do recorte visual', async () => {

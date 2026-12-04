@@ -161,15 +161,16 @@ public final class XlsxStreamingWriter implements AutoCloseable {
     public void finish(String autoFilterRef) throws IOException {
         if (finished) return;
         write("</sheetData>");
+        // CT_Worksheet: autoFilter precede mergeCells quando a planilha contém ambos.
+        if (autoFilterRef != null && !autoFilterRef.isBlank()) {
+            write("<autoFilter ref=\"" + escapeXmlAttribute(autoFilterRef) + "\"/>");
+        }
         if (!mergedCells.isEmpty()) {
             write("<mergeCells count=\"" + mergedCells.size() + "\">");
             for (String ref : mergedCells) {
                 write("<mergeCell ref=\"" + escapeXmlAttribute(ref) + "\"/>");
             }
             write("</mergeCells>");
-        }
-        if (autoFilterRef != null && !autoFilterRef.isBlank()) {
-            write("<autoFilter ref=\"" + escapeXmlAttribute(autoFilterRef) + "\"/>");
         }
         write("<pageMargins left=\"0.25\" right=\"0.25\" top=\"0.45\" bottom=\"0.45\" header=\"0.2\" footer=\"0.2\"/>");
         write("<pageSetup orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/>");

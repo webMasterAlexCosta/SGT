@@ -117,27 +117,6 @@ export const roteirosManual: readonly JornadaDidatica[] = [
     ],
   },
   {
-    id: 'previa-administrativa-presidente', perfil: 'PRESIDENTE', idCapitulo: 'emissoes-administrativas', idSecao: 'consultar-previa',
-    titulo: 'Gerar uma prévia nacional',
-    antes: [
-      'Tenha o período que quer examinar. Esta jornada usa o formato Visualização e não registra uma emissão formal.',
-    ],
-    passos: [
-      etapa('p01', 'Entre nas emissões administrativas',
-        'No menu Relatórios gerenciais, escolha Emissões administrativas.',
-        'A tela identifica o acesso de leitura administrativa nacional. Neste perfil você consulta, sem registrar uma versão formal.',
-        'Emissões administrativas com o aviso de leitura do Presidente.'),
-      etapa('p02', 'Prepare a prévia de frequência',
-        'Em Relatório, selecione Frequência consolidada. Em Formato, selecione Visualização. Preencha Início e Fim e, se necessário, escolha entre os filtros permitidos.',
-        'O formulário mostra o tipo, o formato e o período que serão usados na prévia.',
-        'Filtros de uma prévia de Frequência consolidada em formato Visualização.'),
-      etapa('p03', 'Gere a prévia e confira o conteúdo',
-        'Selecione Gerar prévia. Em Prévia atual, compare o tipo, o recorte e os totais com a consulta desejada. Leia eventual aviso de revisão.',
-        'Você tem uma prévia do recorte consultado, sem criar uma versão no Histórico de emissões.',
-        'Painel Prévia atual após consulta real, com totais fictícios e avisos quando presentes.'),
-    ],
-  },
-  {
     id: 'parametros-consulta-admin', perfil: 'ADMINISTRADOR', idCapitulo: 'configuracoes-sistema', idSecao: 'conferir-parametro',
     titulo: 'Conferir os parâmetros do SGT',
     antes: [

@@ -1,5 +1,7 @@
 # SGT — estado atual
 
+**SGT 1.4.6, candidato local validado no recorte funcional Fedora (04/12/2026):** [painel executivo, cobertura e totais de frequência](CODEX/SGT_1.4.6.md). Sem liberação para produção.
+
 **SGT 1.4.5, candidato Fedora (04/12/2026):** [checkpoint, build, manual e escopo verificado](CODEX/SGT_1.4.5.md). Candidato validado no recorte de laboratório, sem liberação para produção.
 
 **Demonstração sintética da SE/RJ — 16/11/2026:** carga Java opt-in com 54 empregados/vínculos/alocações, seis contratos e 9.626 frequências para os indicadores. `APP_DEMO_RJ_ENABLED=true` seleciona banco e Redis separados; `false` usa o banco normal, sem apagar nenhum deles. Administrador padrão independente da demonstração, criação inicial por senha externa e preservação de contas existentes. Baseline prévio `e873b36b`, checkpoint `e1ca5b3b`; clean package com 825 unitários e dois ITs PostgreSQL aprovados. JAR `dbf0a4f9cd0b263c3b80c114b4b201c45993d9d81d961a26a5fa7e3252d6379b` ativo no laboratório, porta 58501, modo demo. [Configuração, contas, execução Windows e limites](CODEX/POPULACAO_RJ_20261116/USO.md). Windows nativo ainda não executado.

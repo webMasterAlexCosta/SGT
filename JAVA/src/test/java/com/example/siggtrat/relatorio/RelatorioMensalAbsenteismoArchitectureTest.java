@@ -21,7 +21,7 @@ class RelatorioMensalAbsenteismoArchitectureTest {
         String acesso = ler("com/example/siggtrat/servico/AcessoOrganizacionalServico.java");
 
         assertTrue(controller.contains("PERFIL_GESTOR_ESTADUAL"));
-        assertTrue(controller.contains("PERFIL_PRESIDENTE"));
+        assertFalse(controller.contains("PERFIL_PRESIDENTE"), "Presidência só consulta relatórios executivos sem dados individuais.");
         assertFalse(controller.contains("PERFIL_OPERACIONAL"));
         assertTrue(seguranca.contains("/api/relatorios/**"));
         assertTrue(acesso.contains("podeAcessarAlocacaoRelatorio"));

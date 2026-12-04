@@ -1,4 +1,4 @@
-# SGT/GTRAT React — gestão operacional 1.4.5
+# SGT/GTRAT React — gestão operacional 1.4.6
 
 > **Entrada de módulo. Projeto em desenvolvimento, sem homologação integral de produção.** Consulte o [estado atual](../DOCUMENTACAO/ESTADO_ATUAL.md) e o README da raiz. Trechos de preparação/entrega abaixo identificam suas campanhas e não concedem conclusão ou produção.
 

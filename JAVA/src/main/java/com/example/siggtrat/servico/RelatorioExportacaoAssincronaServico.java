@@ -1,6 +1,9 @@
 package com.example.siggtrat.servico;
 
 import com.example.siggtrat.dto.ExportacaoRelatorioStatusDTO;
+import com.example.siggtrat.dto.PeriodoAbsenteismoDTO;
+import com.example.siggtrat.utilitario.RelogioSistema;
+import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -82,8 +85,17 @@ public class RelatorioExportacaoAssincronaServico implements com.example.siggtra
             LocalDate inicio, LocalDate fim, Collection<Long> contratoIds, Long lotacaoId, Long jornadaId,
             double meta, double limiteDisrupcao, String formato, Long totalEstimado
     ) {
+        return solicitarAbsenteismo(PeriodoAbsenteismoDTO.apurar(inicio, fim, null, Clock.system(RelogioSistema.ZONA)),
+                contratoIds, lotacaoId, jornadaId, meta, limiteDisrupcao, formato, totalEstimado);
+    }
+
+    public ExportacaoRelatorioStatusDTO solicitarAbsenteismo(
+            PeriodoAbsenteismoDTO periodo, Collection<Long> contratoIds, Long lotacaoId, Long jornadaId,
+            double meta, double limiteDisrupcao, String formato, Long totalEstimado
+    ) {
+        LocalDate inicio = periodo.inicio(), fim = periodo.fim();
         String tipo = validarFormato(formato);
-        var contexto = exportacaoServico.criarContextoAbsenteismo(contratoIds, lotacaoId, jornadaId);
+        var contexto = exportacaoServico.criarContextoAbsenteismo(contratoIds, lotacaoId, jornadaId).comPeriodo(periodo);
         String nome = exportacaoServico.nomeArquivoAbsenteismo(contexto, tipo);
         return iniciar(
                 "Absenteísmo", tipo, nome, totalEstimado,

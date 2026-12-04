@@ -39,7 +39,6 @@ public final class CatalogoMidiasManual {
         LOCAL(PerfilAcesso.GESTOR_LOCAL, "contrato-publicacao-local", 5),
         ESTADUAL(PerfilAcesso.GESTOR_ESTADUAL, "frequencia-leitura-estadual", 4),
         NACIONAL(PerfilAcesso.GESTOR_NACIONAL, "frequencia-mensal-nacional", 3),
-        PRESIDENTE(PerfilAcesso.PRESIDENTE, "previa-administrativa-presidente", 3),
         ADMINISTRADOR(PerfilAcesso.ADMINISTRADOR, "parametros-consulta-admin", 3),
         SOLICITAR_REVISAO(PerfilAcesso.OPERACIONAL, "revisao-solicitar-operacional", 4),
         DECIDIR_REVISAO(PerfilAcesso.GESTOR_LOCAL, "revisao-decidir-local", 4);

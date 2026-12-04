@@ -37,8 +37,7 @@ public class PendenciaAdministrativaControlador implements com.example.siggtrat.
             "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_ADMINISTRADOR, " +
             "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_NACIONAL, " +
             "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_ESTADUAL, " +
-            "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_LOCAL, " +
-            "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_PRESIDENTE)")
+            "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_LOCAL)")
     public ResponseEntity<PaginaPendenciasDTO> listar(
             @RequestParam(required = false) EstadoPendencia estado,
             @RequestParam(required = false) TipoPendencia tipo,
@@ -56,8 +55,7 @@ public class PendenciaAdministrativaControlador implements com.example.siggtrat.
             "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_ADMINISTRADOR, " +
             "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_NACIONAL, " +
             "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_ESTADUAL, " +
-            "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_LOCAL, " +
-            "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_PRESIDENTE)")
+            "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_LOCAL)")
     public ResponseEntity<ResumoPendenciasDTO> resumo(
             @RequestParam(required = false) LocalDate inicio,
             @RequestParam(required = false) LocalDate fim,

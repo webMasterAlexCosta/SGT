@@ -48,10 +48,10 @@ class B01PerfisOcorrenciaHttpIT extends ContratosHttpBase {
     // Detecta POST indevidamente autorizado após GET e cancelamento Estadual;
     // a mesma intenção é depois aceita pelo Local, isolando a capacidade do perfil.
     @ParameterizedTest(name = "consulta não concede escrita a {0}")
-    @ValueSource(strings = {"ESTADUAL", "PRESIDENCIA"})
+    @ValueSource(strings = {"ESTADUAL", "NACIONAL"})
     void consultaAutorizadaNaoConcedeCriacaoEEstadualNaoCancela(String perfil) throws Exception {
         Contexto x = preparar();
-        UsuarioAplicacao leitor = perfil.equals("ESTADUAL") ? x.c.estadualA : x.c.presidente;
+        UsuarioAplicacao leitor = perfil.equals("ESTADUAL") ? x.c.estadualA : x.c.nacional;
         JsonNode lida = consultar(leitor, "/api/ocorrencias/" + x.ocorrenciaId,
                 "B01 controle positivo: perfil consulta a ocorrência existente no escopo");
         assertEquals(x.ocorrenciaId, lida.path("ocorrencia").path("id").asLong());

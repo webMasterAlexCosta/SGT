@@ -13,5 +13,6 @@ public record RelatorioAbsenteismoDTO(
         double taxaIndividual,
         double disrupcao,
         int diasTrabalhaveis,
-        int minutosPrevistos
+        int minutosPrevistos,
+        int diasComLancamento
 ) {}

@@ -11,12 +11,13 @@ public record RelatorioAbsenteismoPaginaDTO(
         int totalPaginas,
         boolean primeira,
         boolean ultima,
-        AvisoRevisaoRelatorioDTO revisao
+        AvisoRevisaoRelatorioDTO revisao,
+        PeriodoAbsenteismoDTO periodo
 ) {
     public RelatorioAbsenteismoPaginaDTO(List<RelatorioAbsenteismoDTO> registros,
                                          long totalColaboradores, int pagina, int tamanho,
                                          int totalPaginas, boolean primeira, boolean ultima) {
         this(registros, totalColaboradores, pagina, tamanho, totalPaginas, primeira, ultima,
-                AvisoRevisaoRelatorioDTO.definitivo());
+                AvisoRevisaoRelatorioDTO.definitivo(), null);
     }
 }

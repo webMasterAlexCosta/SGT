@@ -1,5 +1,5 @@
 import {
-  ePresidente, podeAcessarPainelGerencial, podeAcessarRelatorios,
+  podeAcessarVisaoExecutiva, podeAcessarPainelGerencial, podeAcessarRelatorios,
   podeAcessarRelatoriosAdministrativos, podeEmitirRelatoriosAdministrativos,
   podeGerenciarCalendario, podeGerenciarCadastrosNacionais, podeGerenciarCargos,
   podeGerenciarContratos, podeGerenciarEstruturaOrganizacional, podeGerenciarLotacoesETurnos,
@@ -10,6 +10,46 @@ import {
 import { passo, type RegraCapituloManual } from './tipos';
 
 export const indicadores: readonly RegraCapituloManual[] = [
+  {
+    id: 'painel-executivo', grupo: 'Indicadores e relatórios', titulo: 'Painel Executivo',
+    resumo: 'Entenda o retrato mensal nacional e compare estados e dias do mesmo recorte.',
+    termos: ['presidência', 'dashboard', 'cobertura', 'absenteísmo', 'data de corte'],
+    tela: { rota: '/painel-executivo', rotulo: 'Painel Executivo' }, permitir: podeAcessarVisaoExecutiva,
+    secoes: [
+      {
+        id: 'selecionar-recorte', titulo: 'Escolher a competência e o corte',
+        passos: [
+          passo('Abra Painel Executivo', 'O acesso da Presidência serve para acompanhar totais. Não exibe contratos ou registros de pessoas.'),
+          passo('Aplique os filtros', 'Escolha a Competência e, se quiser, restrinja ao Estado (UF) ou informe uma Data de corte dentro da competência. Deixe o corte em branco para usar o último dia civil completo de Brasília.'),
+          passo('Confira a data usada', 'Leia o intervalo solicitado e o corte efetivo indicado no resultado. O dia em andamento e os dias futuros não entram.'),
+        ],
+      },
+      {
+        id: 'ler-indicadores', titulo: 'Ler os totais nacionais',
+        passos: [
+          passo('Leia as duas taxas em conjunto', 'Cobertura é a parcela dos dias previstos que tem lançamento válido. Absenteísmo é o total de faltas e atestados dividido pelos dias previstos no corte.'),
+          passo('Observe as pendências', 'Falta de lançamento não vira ausência. A apuração é provisória se ainda houver dias do mês por transcorrer ou lacunas de lançamento. Sem dia previsto, não há taxa.'),
+          passo('Compare os estados e a evolução', 'Confira se está em Brasil ou no estado selecionado e compare apenas o período aparente. A linha sem UF comprovada entra somente no total nacional.'),
+        ],
+      },
+    ],
+  },
+  {
+    id: 'relatorio-executivo', grupo: 'Indicadores e relatórios', titulo: 'Relatório Consolidado',
+    resumo: 'Consulte e baixe o recorte agregado do painel, sem emissão administrativa.',
+    termos: ['exportação', 'PDF', 'XLSX', 'presidência'],
+    tela: { rota: '/relatorio-executivo', rotulo: 'Relatório Consolidado' }, permitir: podeAcessarVisaoExecutiva,
+    secoes: [
+      {
+        id: 'baixar-consolidado', titulo: 'Baixar o relatório consolidado',
+        passos: [
+          passo('Abra Relatório Consolidado', 'Confira a competência, a data de corte e a abrangência. O relatório usa a mesma apuração do painel.'),
+          passo('Confira as linhas', 'Leia o total e os resumos por estado e por dia. Quando houver lacunas, confira o número de pendências e a cobertura.'),
+          passo('Escolha PDF ou XLSX', 'O arquivo usa os totais e filtros da consulta exibida. Baixar uma cópia não registra uma emissão formal.'),
+        ],
+      },
+    ],
+  },
   {
     id: 'painel-gerencial', grupo: 'Indicadores e relatórios', titulo: 'Painel gerencial',
     resumo: 'Acompanhe o desempenho, o efetivo e as variações no recorte que você escolheu.',
@@ -26,15 +66,9 @@ export const indicadores: readonly RegraCapituloManual[] = [
         aviso: 'Antes de comparar dois totais, confira se abrangem as mesmas unidades, contratos e tipos de período.',
       },
       {
-        id: 'registros-de-origem', titulo: 'Conferir os registros de origem', permitir: (usuario) => !ePresidente(usuario),
+        id: 'registros-de-origem', titulo: 'Conferir os registros de origem',
         passos: [
           passo('Abra um detalhe disponível', 'Em Desempenho, escolha o indicador ou detalhe apresentado. Se Registros de origem estiver disponível, confira o recorte e, se oferecido, abra o módulo de origem.'),
-        ],
-      },
-      {
-        id: 'totais-nacionais', titulo: 'Ler os totais nacionais', permitir: ePresidente,
-        passos: [
-          passo('Compare agregados', 'Use os totais e filtros do painel para comparar áreas e períodos. O painel do Presidente não detalha os registros operacionais individuais.'),
         ],
       },
     ],
@@ -55,7 +89,7 @@ export const indicadores: readonly RegraCapituloManual[] = [
         id: 'absenteismo', titulo: 'Calcular o absenteísmo', tela: { rota: '/relatorio-absenteismo', rotulo: 'Absenteísmo' },
         passos: [
           passo('Escolha a competência', 'Selecione o mês e os filtros disponíveis. Clique em Calcular antes de interpretar a taxa ou pedir o arquivo.'),
-          passo('Leia o resultado com o contexto', 'Compare a taxa com os totais e a meta exibida. Se mudar o recorte, calcule novamente antes de exportar.'),
+          passo('Leia o resultado com o contexto', 'Confira o corte usado, a taxa, a cobertura e a meta. No mês em andamento só entram os dias completos de Brasília; pendência não vira falta. Se mudar o recorte, calcule novamente antes de exportar.'),
         ],
       },
       {

@@ -125,7 +125,7 @@ class RelatorioAdministrativoServicoEtapa11Test {
     }
 
     @Test
-    void presidentePodeConsultarEmissaoAdministrativaNacional() {
+    void gestorNacionalMantemConsultaFormalEPresidenteNaoRecebeConteudoNominal() {
         when(repositorio.findTopByChaveSerieOrderByNumeroVersaoDescIdDesc(anyString()))
                 .thenReturn(Optional.empty());
         servico.emitir(requisicao("emissao-consulta-presidente"));
@@ -135,14 +135,31 @@ class RelatorioAdministrativoServicoEtapa11Test {
         EmissaoRelatorioAdministrativo gravada = captor.getValue();
         when(repositorio.findById(gravada.getId())).thenReturn(Optional.of(gravada));
 
+        RelatorioAdministrativoDTO consultada = servico.obter(gravada.getId());
+        assertThat(consultada.metadados().id()).isEqualTo(gravada.getId());
+        assertThat(consultada.conteudo().get("calculoVersao").asText()).isEqualTo("CALC-TESTE");
         usuario.setPerfil(PerfilAcesso.PRESIDENTE);
         when(acesso.ehGestorNacional(usuario)).thenReturn(false);
         when(acesso.ehPresidente(usuario)).thenReturn(true);
+        var negada = org.junit.jupiter.api.Assertions.assertThrows(
+                org.springframework.web.server.ResponseStatusException.class, () -> servico.obter(gravada.getId()));
+        assertThat(negada.getStatusCode().value()).isEqualTo(403);
+    }
 
-        RelatorioAdministrativoDTO consultada = servico.obter(gravada.getId());
-
-        assertThat(consultada.metadados().id()).isEqualTo(gravada.getId());
-        assertThat(consultada.conteudo().get("calculoVersao").asText()).isEqualTo("CALC-TESTE");
+    @Test
+    void hashFormalDeAbsenteismoMantemContratoAnteriorSemCoberturaOperacional() throws Exception {
+        LocalDate de = LocalDate.of(2026, 8, 1), ate = LocalDate.of(2026, 8, 31);
+        var linha = new RelatorioAbsenteismoDTO(7L, "Nome de ensaio", "Posto", "Base", "Diurno",
+                1, 1, 0, 1, 10.0, 2.0, 20, 9600, 6);
+        when(fonte.gerarAbsenteismo(eq(de), eq(ate), eq(List.of(10L)), isNull(), isNull())).thenReturn(List.of(linha));
+        var anterior = "[{\"empregadoId\":7,\"nome\":\"Nome de ensaio\",\"cargo\":\"Posto\",\"lotacao\":\"Base\","
+                + "\"turno\":\"Diurno\",\"faltas\":1,\"atestados\":1,\"dsrPerdido\":0,\"spells\":1,\"taxaIndividual\":10.0,"
+                + "\"disrupcao\":2.0,\"diasTrabalhaveis\":20,\"minutosPrevistos\":9600}]";
+        var previa = servico.previsualizar(new EmissaoRelatorioRequisicao(TipoRelatorioAdministrativo.ABSENTEISMO,
+                FormatoEmissaoRelatorio.VISUALIZACAO, de, ate, List.of(10L), null, null, null));
+        assertThat(previa.conteudo().toString()).isEqualTo(anterior);
+        assertThat(previa.metadados().hashConteudo()).isEqualTo(java.util.HexFormat.of().formatHex(
+                java.security.MessageDigest.getInstance("SHA-256").digest(anterior.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
     }
 
     private EmissaoRelatorioRequisicao requisicao(String chave) {

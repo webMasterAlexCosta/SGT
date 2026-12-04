@@ -2231,6 +2231,21 @@ export interface RequestRelacaoPrecedenciaEventoContratoDTO {
   motivo?: string | null;
 }
 
+export interface RequestPeriodoAbsenteismoDTO {
+  inicio?: import('./shared').CivilDate | null;
+  fim?: import('./shared').CivilDate | null;
+  dataCorte?: import('./shared').CivilDate | null;
+  periodoParcial?: boolean;
+}
+
+export interface RequestCoberturaAbsenteismoDTO {
+  diasPrevistos?: number;
+  diasComLancamento?: number;
+  diasPendentes?: number;
+  percentual?: number | null;
+  provisorio?: boolean;
+}
+
 export interface RequestRelatorioAbsenteismoDTO {
   empregadoId?: number | null;
   nome?: string | null;
@@ -2245,6 +2260,7 @@ export interface RequestRelatorioAbsenteismoDTO {
   disrupcao?: number;
   diasTrabalhaveis?: number;
   minutosPrevistos?: number;
+  diasComLancamento?: number;
 }
 
 export interface RequestRelatorioAbsenteismoPaginaDTO {
@@ -2256,6 +2272,7 @@ export interface RequestRelatorioAbsenteismoPaginaDTO {
   primeira?: boolean;
   ultima?: boolean;
   revisao?: RequestAvisoRevisaoRelatorioDTO | null;
+  periodo?: RequestPeriodoAbsenteismoDTO | null;
 }
 
 export interface RequestRelatorioAbsenteismoResumoDTO {
@@ -2268,6 +2285,9 @@ export interface RequestRelatorioAbsenteismoResumoDTO {
   taxaGeral?: number;
   maioresTaxas?: Array<RequestRelatorioAbsenteismoDTO> | null;
   revisao?: RequestAvisoRevisaoRelatorioDTO | null;
+  periodo?: RequestPeriodoAbsenteismoDTO | null;
+  diasComLancamento?: number;
+  cobertura?: RequestCoberturaAbsenteismoDTO | null;
 }
 
 export interface RequestRelatorioAdministrativoDTO {

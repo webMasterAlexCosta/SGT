@@ -53,7 +53,10 @@ import { useConsultaVigente } from "../../../../core/hooks/useConsultaVigente.ts
 import { obterGeracaoSessao } from "../../../../core/security/geracaoSessao.ts";
 import { obterDataNoFusoNegocio } from "../../../../core/formatters/dataHoraNegocio.ts";
 
+import type { PeriodoAbsenteismoDTO } from "../../../../contracts/java";
 import estilos from "./index.module.css";
+
+const dataCivilBR = (iso: string) => iso.split("-").reverse().join("/");
 
 export const PaginaRelatorioAbsenteismo = () => {
   const { iniciarExportacao } = useExportacaoRelatorio();
@@ -81,6 +84,7 @@ export const PaginaRelatorioAbsenteismo = () => {
   const [carregando, setCarregando] = useState(false);
   const [carregandoResumo, setCarregandoResumo] = useState(false);
   const [resumoDisponivel, setResumoDisponivel] = useState(false);
+  const [periodo, setPeriodo] = useState<PeriodoAbsenteismoDTO | null>(null);
   const [revisao, setRevisao] = useState(() => normalizarAvisoRevisaoRelatorio(null));
   const [paginacao, setPaginacao] = useState({
     pagina: 0, tamanho: 5, totalPaginas: 0, totalColaboradores: 0, primeira: true, ultima: true,
@@ -95,6 +99,7 @@ export const PaginaRelatorioAbsenteismo = () => {
   useLayoutEffect(() => {
     setDados([]);
     setIndicadores({ ...INDICADORES_ABSENTEISMO_VAZIOS });
+    setPeriodo(null);
     setRevisao(normalizarAvisoRevisaoRelatorio(null));
     setCarregando(false);
     setCarregandoResumo(false);
@@ -157,8 +162,9 @@ export const PaginaRelatorioAbsenteismo = () => {
     return consultasFiltros.invalidar;
   }, [consultasFiltros, geracaoSessao]);
 
-  const parametrosRelatorio = (pagina = 0, tamanho = paginacao.tamanho) => ({
+  const parametrosRelatorio = (pagina: number, tamanho: number, recorte: PeriodoAbsenteismoDTO | null) => ({
     mes,
+    ...(recorte ? { dataCorte: recorte.dataCorte } : {}),
     ano,
     ...(contratoSelecionado ? { contratoId: contratoSelecionado } : {}),
     ...(lotacaoSelecionada ? { lotacaoId: lotacaoSelecionada } : {}),
@@ -171,13 +177,14 @@ export const PaginaRelatorioAbsenteismo = () => {
     const consulta = consultasPagina.iniciar();
     setCarregando(true);
     try {
-      const resultado = await ServicoAbsenteismo.gerarRelatorio(parametrosRelatorio(pagina, tamanhoSolicitado), { signal: consulta.signal });
+      const resultado = await ServicoAbsenteismo.gerarRelatorio(parametrosRelatorio(pagina, tamanhoSolicitado, carregarResumo ? null : periodo), { signal: consulta.signal });
       if (!consulta.atual()) return;
       const dadosRecebidos = Array.isArray(resultado?.dados) ? resultado.dados : [];
       const paginacaoRecebida = resultado?.paginacao && typeof resultado.paginacao === "object"
         ? resultado.paginacao
         : { pagina: 0, tamanho: paginacao.tamanho, totalPaginas: 0, totalColaboradores: 0, primeira: true, ultima: true };
       setDados(dadosRecebidos);
+      setPeriodo(resultado?.periodo ?? null);
       setPaginacao(paginacaoRecebida);
       setRevisao(normalizarAvisoRevisaoRelatorio(resultado?.revisao));
       if (dadosRecebidos.length === 0 && pagina === 0) {
@@ -191,6 +198,7 @@ export const PaginaRelatorioAbsenteismo = () => {
         setResumoDisponivel(false);
         ServicoAbsenteismo.gerarResumo({
           mes,
+          ...(resultado.periodo ? { dataCorte: resultado.periodo.dataCorte } : {}),
           ano,
           ...(contratoSelecionado ? { contratoId: contratoSelecionado } : {}),
           ...(lotacaoSelecionada ? { lotacaoId: lotacaoSelecionada } : {}),
@@ -237,6 +245,7 @@ export const PaginaRelatorioAbsenteismo = () => {
     consultasResumo.invalidar();
     setDados([]);
     setIndicadores({ ...INDICADORES_ABSENTEISMO_VAZIOS });
+    setPeriodo(null);
     setRevisao(normalizarAvisoRevisaoRelatorio(null));
     setResumoDisponivel(false);
     setCarregandoResumo(false);
@@ -246,6 +255,7 @@ export const PaginaRelatorioAbsenteismo = () => {
 
   const parametrosExportacao = () => ({
     mes,
+    ...(periodo ? { dataCorte: periodo.dataCorte } : {}),
     ano,
     ...(contratoSelecionado ? { contratoId: contratoSelecionado } : {}),
     ...(lotacaoSelecionada ? { lotacaoId: lotacaoSelecionada } : {}),
@@ -282,7 +292,14 @@ export const PaginaRelatorioAbsenteismo = () => {
     }
   };
 
-  const metaAlcancada = resumoDisponivel ? indicadores.taxaGeral <= meta : null;
+  const semBase = resumoDisponivel && indicadores.diasTrabalhaveis === 0;
+  const metaAlcancada = resumoDisponivel && !semBase ? indicadores.taxaGeral <= meta : null;
+  const cobertura = indicadores.cobertura;
+  const ordemPessoa = new Map<string | number, number>();
+  dados.forEach((linha, indice) => {
+    const id = linha.id ?? `linha-${indice}`;
+    if (!ordemPessoa.has(id)) ordemPessoa.set(id, ordemPessoa.size + 1);
+  });
 
   const obterEmblemaRisco = (taxaAtual: number) => {
     if (taxaAtual === 0)
@@ -559,6 +576,22 @@ export const PaginaRelatorioAbsenteismo = () => {
         </div>
       </div>
 
+      {periodo && (
+        <section className={estilos.apuracao} aria-label="Período e cobertura do absenteísmo" aria-live="polite">
+          <h2>{periodo.periodoParcial || cobertura?.provisorio ? "Apuração provisória" : "Período da apuração"}</h2>
+          <p>Período solicitado: <strong>{dataCivilBR(periodo.inicio)} a {dataCivilBR(periodo.fim)}</strong>.
+            {" "}Data de corte: <strong>{dataCivilBR(periodo.dataCorte)}</strong> (dias completos em Brasília).</p>
+          {periodo.dataCorte < periodo.inicio
+            ? <p>Ainda não há dia completo nesta competência. Não há base para calcular uma taxa.</p>
+            : cobertura
+              ? <p>Cobertura: <strong>{cobertura.diasComLancamento} de {cobertura.diasPrevistos} dias previstos</strong>
+                {cobertura.percentual === null ? " (sem base)" : ` (${cobertura.percentual.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%)`}.
+                {" "}{cobertura.diasPendentes} sem lançamento. Dia sem lançamento não conta como falta.</p>
+              : <p>{paginacao.totalColaboradores === 0 ? "Sem dias previstos para os filtros selecionados." :
+                  "A cobertura considera todo o recorte, não apenas a página exibida."}</p>}
+          <p>Taxa = (faltas + atestados) ÷ dias previstos na escala até o corte × 100.</p>
+        </section>
+      )}
       {revisao.sujeitoARevisao && (
         <div className={estilos.avisoRevisaoRelatorio} role="alert">
           <ShieldAlert size={18} aria-hidden="true" />
@@ -594,12 +627,13 @@ export const PaginaRelatorioAbsenteismo = () => {
               </div>
               <div className={estilos.valorTaxaGeral}>
                 <h3 className={estilos.textoValorTaxa}>
-                  {resumoDisponivel ? `${indicadores.taxaGeral}%` : "—"}
+                  {resumoDisponivel && !semBase ? `${indicadores.taxaGeral}%` : "—"}
                 </h3>
               </div>
               <p className={estilos.mensagemTaxaGeral}>
                 {!resumoDisponivel
                   ? "Calculando os indicadores da base completa…"
+                  : semBase ? "Sem dias previstos: a taxa não se aplica."
                   : metaAlcancada
                     ? "Operação dentro da meta definida."
                     : "Atenção: o índice ultrapassou a meta definida."}
@@ -621,13 +655,13 @@ export const PaginaRelatorioAbsenteismo = () => {
               <h3 className={`${estilos.valorKpi} ${estilos.valorKpiCinza}`}>
                 {resumoDisponivel ? indicadores.diasTrabalhaveis : "—"}
               </h3>
-              <p className={estilos.subtextoKpi}>Capacidade Produtiva</p>
+              <p className={estilos.subtextoKpi}>Dias previstos até o corte</p>
 
               <div
                 className={`${estilos.tooltipCustomizado} ${estilos.tooltipBaseUtil}`}
               >
-                Soma os dias realmente previstos nas escalas históricas das{" "}
-                <strong>{Number(indicadores.totalPessoas || paginacao.totalColaboradores).toLocaleString("pt-BR")}</strong> alocações, descontando
+                Soma os dias realmente previstos nas escalas históricas de{" "}
+                <strong>{Number(indicadores.totalPessoas || paginacao.totalColaboradores).toLocaleString("pt-BR")}</strong> pessoas, descontando
                 os dias sem expediente; não utiliza divisor fixo.
                 <div className={estilos.tooltipSetaBaseUtil}></div>
               </div>
@@ -887,7 +921,7 @@ export const PaginaRelatorioAbsenteismo = () => {
 
                     return (
                       <tr
-                        key={empregado.id}
+                        key={`${empregado.id ?? "linha"}-${indice}`}
                         className={`${estilos.linhaTabela} ${classeLinha}`}
                       >
                         <td className={`${estilos.celulaFixa} ${classeLinha}`}>
@@ -895,7 +929,7 @@ export const PaginaRelatorioAbsenteismo = () => {
                             <div
                               className={`${estilos.rankEmblema} ${estilos.rankNormal}`}
                             >
-                              #{paginacao.pagina * paginacao.tamanho + indice + 1}
+                              #{paginacao.pagina * paginacao.tamanho + (ordemPessoa.get(empregado.id ?? `linha-${indice}`) ?? indice + 1)}
                             </div>
                             <div className={estilos.textoPerfilTabela}>
                               <p
@@ -949,12 +983,12 @@ export const PaginaRelatorioAbsenteismo = () => {
                           <span
                             className={`${estilos.emblemaTaxa} ${empregado.taxaIndividual === 0 ? estilos.taxaVazia : taxaAcimaDaMeta ? estilos.taxaAcimaMeta : estilos.taxaNormal}`}
                           >
-                            {empregado.taxaIndividual}%
+                            {empregado.diasTrabalhaveis > 0 ? `${empregado.taxaIndividual}%` : "Sem base"}
                           </span>
                         </td>
                         <td className={estilos.celulaCentro}>
                           <div className={estilos.classificacaoCentralizada}>
-                            {obterEmblemaRisco(empregado.taxaIndividual)}
+                            {empregado.diasTrabalhaveis > 0 ? obterEmblemaRisco(empregado.taxaIndividual) : "Não se aplica"}
                           </div>
                         </td>
                       </tr>

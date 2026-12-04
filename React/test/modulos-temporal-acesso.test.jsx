@@ -43,8 +43,9 @@ describe('Nome apresentado na consulta temporal da Pessoa', () => {
 });
 
 describe('Consulta canônica de Pessoas/Vínculos por perfil', () => {
-  it.each(['PRESIDENTE', 'PERFIL_PRESIDENTE'])('permite leitura ao %s sem conceder escrita', (perfil) => {
-    expect(podeVisualizarPessoasVinculos(perfil)).toBe(true);
+  it.each(['PRESIDENTE', 'PERFIL_PRESIDENTE'])('não oferece consulta individual à %s', (perfil) => {
+    expect(podeVisualizarPessoasVinculos(perfil)).toBe(false);
+    expect(podeVisualizarPessoasVinculos('GESTOR_NACIONAL')).toBe(true);
     expect(podeGerenciarPessoasVinculos(perfil)).toBe(false);
   });
   it('continua negando perfil desconhecido e reserva escrita ao Gestor Local', () => {

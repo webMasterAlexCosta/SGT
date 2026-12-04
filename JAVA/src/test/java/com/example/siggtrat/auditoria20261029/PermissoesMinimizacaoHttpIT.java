@@ -14,7 +14,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /** PER-001..007/009/011: real authorization and minimized HTTP contracts. */
 class PermissoesMinimizacaoHttpIT extends AuditoriaHttpSuporte {
     @ParameterizedTest
-    @ValueSource(strings={"GESTOR_LOCAL", "OPERACIONAL", "GESTOR_ESTADUAL", "GESTOR_NACIONAL", "ADMINISTRADOR", "PRESIDENTE"})
+    @ValueSource(strings={"GESTOR_LOCAL", "OPERACIONAL", "GESTOR_ESTADUAL", "GESTOR_NACIONAL", "ADMINISTRADOR"})
     void posicaoTemporalMinimizaMatriculaEmCadaVinculo(String perfil) throws Exception {
         var f=criarCenario();
         var usuario=switch(perfil) {
@@ -23,7 +23,7 @@ class PermissoesMinimizacaoHttpIT extends AuditoriaHttpSuporte {
             case "GESTOR_ESTADUAL" -> f.estadualA;
             case "GESTOR_NACIONAL" -> f.nacional;
             case "ADMINISTRADOR" -> f.admin;
-            default -> f.presidente;
+            default -> throw new IllegalArgumentException(perfil);
         };
         var body=dados(executar(usuario,get("/api/vinculos-contratuais/pessoas/{id}/posicao",f.pessoaA.getId())
                 .param("data",DATA.toString()),200,"PER-006/011 matrícula aninhada na posição temporal: "+perfil));
@@ -31,9 +31,7 @@ class PermissoesMinimizacaoHttpIT extends AuditoriaHttpSuporte {
         assertEquals(1,vinculos.size());
         assertEquals(f.vinculoA.getId(),vinculos.get(0).path("vinculoId").asLong());
         var matricula=vinculos.get(0).path("matricula");
-        if(perfil.equals("PRESIDENTE")) {
-            assertTrue(matricula.isNull()||matricula.isMissingNode(),"Consulta institucional não expõe matrícula em níveis internos do DTO");
-        } else if(perfil.equals("GESTOR_LOCAL")||perfil.equals("OPERACIONAL")) {
+        if(perfil.equals("GESTOR_LOCAL")||perfil.equals("OPERACIONAL")) {
             assertEquals(f.vinculoA.getMatricula(),matricula.asText());
         } else {
             String original=f.vinculoA.getMatricula();
@@ -44,9 +42,8 @@ class PermissoesMinimizacaoHttpIT extends AuditoriaHttpSuporte {
 
     @ParameterizedTest
     @ValueSource(strings={"pessoas", "pessoa", "correcoes", "vinculos", "vinculo", "posicao"})
-    void presidenteConsultaNacionalCanonicaSemIdentificacaoPessoal(String recurso) throws Exception {
+    void presidenteNaoAcessaConsultasDePessoaNemVinculo(String recurso) throws Exception {
         var f=criarCenario();
-        f.pessoaB.setRg("RG-RESTRITO"); f.pessoaB.setEmail("privado@example.test");
         String path=switch(recurso) {
             case "pessoas" -> "/api/pessoas?contratoId="+f.contratoB.getId();
             case "pessoa" -> "/api/pessoas/"+f.pessoaB.getId();
@@ -55,16 +52,7 @@ class PermissoesMinimizacaoHttpIT extends AuditoriaHttpSuporte {
             case "vinculo" -> "/api/vinculos-contratuais/"+f.vinculoB.getId();
             default -> "/api/vinculos-contratuais/pessoas/"+f.pessoaB.getId()+"/posicao?data="+DATA;
         };
-        JsonNode body=dados(executar(f.presidente,get(path),200,"PER-004/011 consulta nacional minimizada "+recurso));
-        assertFalse(body.toString().contains(f.pessoaB.getCpf()));
-        assertFalse(body.toString().contains(f.pessoaB.getNome()));
-        assertFalse(body.toString().contains("RG-RESTRITO"));
-        assertFalse(body.toString().contains("privado@example.test"));
-        if(recurso.equals("pessoas")||recurso.equals("vinculos")) assertEquals(1,body.path("totalElements").asInt());
-        if(recurso.equals("pessoa")) assertEquals(f.pessoaB.getId(),body.path("id").asLong());
-        if(recurso.equals("vinculo")) assertEquals(f.contratoB.getId(),body.path("contratoId").asLong());
-        if(recurso.equals("posicao")) assertEquals(f.pessoaB.getId(),body.path("pessoaId").asLong());
-        if(recurso.equals("correcoes")) assertTrue(body.isArray());
+        executar(f.presidente,get(path),403,"Presidência recebe apenas indicadores agregados: "+recurso);
     }
 
     @Test void auditoresRecebemCpfMascaradoEOpcionalRestritoAusente() throws Exception {
@@ -93,28 +81,28 @@ class PermissoesMinimizacaoHttpIT extends AuditoriaHttpSuporte {
     @Test void permissaoPessoalTemEscopoValidadeUsoAuditadoERevogacao() throws Exception {
         var f=criarCenario();
         String consulta="/api/pessoas/"+f.pessoaA.getId()+"/dados-restritos?finalidade=Auditoria%20formal";
-        executar(f.presidente,get(consulta),403,"PER-011 acesso integral exige concessão");
-        var payload=permissao(f,f.presidente);
+        executar(f.nacional,get(consulta),403,"PER-011 acesso integral exige concessão");
+        var payload=permissao(f,f.nacional);
         var granted=dados(executar(f.admin,post("/api/permissoes-excepcionais").contentType(MediaType.APPLICATION_JSON).content(json(payload)),201,"PER-005/011 administrador concede escopo específico"));
         long id=granted.path("id").asLong(); assertTrue(id>0); assertTrue(granted.path("ativa").asBoolean());
         assertEquals(f.contratoA.getId(),granted.path("contratoId").asLong());
-        var full=dados(executar(f.presidente,get(consulta),200,"PER-011 acesso justificado e auditado"));
+        var full=dados(executar(f.nacional,get(consulta),200,"PER-011 acesso justificado e auditado"));
         assertEquals(f.pessoaA.getCpf(),full.path("cpf").asText());
-        executar(f.presidente,get("/api/pessoas/{id}/dados-restritos",f.pessoaB.getId()).param("finalidade","Auditoria"),403,"PER-011 concessão não atravessa contrato");
+        executar(f.nacional,get("/api/pessoas/{id}/dados-restritos",f.pessoaB.getId()).param("finalidade","Auditoria"),403,"PER-011 concessão não atravessa contrato");
         var usos=dados(executar(f.admin,get("/api/permissoes-excepcionais/{id}/usos",id),200,"AUD-001 uso da concessão consultável"));
         assertEquals(1,usos.size());
-        assertEquals(f.presidente.getId(),usos.get(0).path("usuarioId").asLong());
+        assertEquals(f.nacional.getId(),usos.get(0).path("usuarioId").asLong());
         assertEquals(f.pessoaA.getId(),usos.get(0).path("recursoId").asLong());
-        var own=dados(executar(f.presidente,get("/api/permissoes-excepcionais"),200,"PER-005 beneficiário só consulta próprias concessões"));
+        var own=dados(executar(f.nacional,get("/api/permissoes-excepcionais"),200,"PER-005 beneficiário só consulta próprias concessões"));
         assertTrue(containsId(own,id));
-        var other=dados(executar(f.nacional,get("/api/permissoes-excepcionais"),200,"PER-005 terceiro não vê concessão"));
+        var other=dados(executar(f.estadualA,get("/api/permissoes-excepcionais"),200,"PER-005 terceiro não vê concessão"));
         assertFalse(containsId(other,id));
-        executar(f.presidente,get("/api/permissoes-excepcionais/{id}/usos",id),403,"AUD-001 usos restritos à administração técnica");
+        executar(f.nacional,get("/api/permissoes-excepcionais/{id}/usos",id),403,"AUD-001 usos restritos à administração técnica");
         executar(f.admin,post("/api/permissoes-excepcionais").contentType(MediaType.APPLICATION_JSON).content(json(payload)),409,"PER-005 concessão ativa duplicada rejeitada");
         var revoked=dados(executar(f.admin,post("/api/permissoes-excepcionais/{id}/revogar",id).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("motivo","Finalidade encerrada"))),200,"PER-005 revogação identificada"));
         assertFalse(revoked.path("ativa").asBoolean());
         assertEquals("Finalidade encerrada",revoked.path("motivoRevogacao").asText());
-        executar(f.presidente,get(consulta),403,"PER-011 revogação tem efeito imediato");
+        executar(f.nacional,get(consulta),403,"PER-011 revogação tem efeito imediato");
         executar(f.admin,post("/api/permissoes-excepcionais/{id}/revogar",id).contentType(MediaType.APPLICATION_JSON).content(json(Map.of("motivo","Repetição"))),409,"PER-005 revogação repetida é conflito");
     }
 

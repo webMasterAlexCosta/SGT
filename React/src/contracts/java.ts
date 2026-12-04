@@ -2226,6 +2226,21 @@ export interface RelacaoPrecedenciaEventoContratoDTO {
   motivo: string | null;
 }
 
+export interface PeriodoAbsenteismoDTO {
+  inicio: CivilDate;
+  fim: CivilDate;
+  dataCorte: CivilDate;
+  periodoParcial: boolean;
+}
+
+export interface CoberturaAbsenteismoDTO {
+  diasPrevistos: number;
+  diasComLancamento: number;
+  diasPendentes: number;
+  percentual: number | null;
+  provisorio: boolean;
+}
+
 export interface RelatorioAbsenteismoDTO {
   empregadoId: number | null;
   nome: string | null;
@@ -2240,6 +2255,7 @@ export interface RelatorioAbsenteismoDTO {
   disrupcao: number;
   diasTrabalhaveis: number;
   minutosPrevistos: number;
+  diasComLancamento: number;
 }
 
 export interface RelatorioAbsenteismoPaginaDTO {
@@ -2251,6 +2267,7 @@ export interface RelatorioAbsenteismoPaginaDTO {
   primeira: boolean;
   ultima: boolean;
   revisao: AvisoRevisaoRelatorioDTO | null;
+  periodo: PeriodoAbsenteismoDTO | null;
 }
 
 export interface RelatorioAbsenteismoResumoDTO {
@@ -2263,6 +2280,9 @@ export interface RelatorioAbsenteismoResumoDTO {
   taxaGeral: number;
   maioresTaxas: Array<RelatorioAbsenteismoDTO> | null;
   revisao: AvisoRevisaoRelatorioDTO | null;
+  periodo: PeriodoAbsenteismoDTO | null;
+  diasComLancamento: number;
+  cobertura: CoberturaAbsenteismoDTO | null;
 }
 
 export interface RelatorioAdministrativoDTO {

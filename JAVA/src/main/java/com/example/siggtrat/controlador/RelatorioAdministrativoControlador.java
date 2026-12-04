@@ -19,7 +19,6 @@ import java.time.LocalDate;
 @PreAuthorize("hasAnyAuthority(" +
         "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_ADMINISTRADOR, " +
         "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_NACIONAL, " +
-        "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_PRESIDENTE, " +
         "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_ESTADUAL, " +
         "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_LOCAL)")
 public class RelatorioAdministrativoControlador implements com.example.siggtrat.diagnostico.DiagnosticoOperacao {
@@ -42,7 +41,6 @@ public class RelatorioAdministrativoControlador implements com.example.siggtrat.
 
     /** Cria uma versão administrativa imutável e idempotente. */
     @PostMapping("/emissoes")
-    @PreAuthorize("!hasAuthority(T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_PRESIDENTE)")
     public ResponseEntity<RelatorioAdministrativoDTO> emitir(
             @Valid @RequestBody EmissaoRelatorioRequisicao requisicao) {
         return ResponseEntity.status(HttpStatus.CREATED).body(servico.emitir(requisicao));

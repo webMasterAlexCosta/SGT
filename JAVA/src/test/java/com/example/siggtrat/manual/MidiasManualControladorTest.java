@@ -52,7 +52,6 @@ class MidiasManualControladorTest {
         "GESTOR_LOCAL, contrato-publicacao-local, 5",
         "GESTOR_ESTADUAL, frequencia-leitura-estadual, 4",
         "GESTOR_NACIONAL, frequencia-mensal-nacional, 3",
-        "PRESIDENTE, previa-administrativa-presidente, 3",
         "ADMINISTRADOR, parametros-consulta-admin, 3",
         "OPERACIONAL, revisao-solicitar-operacional, 4",
         "GESTOR_LOCAL, revisao-decidir-local, 4"
@@ -68,6 +67,17 @@ class MidiasManualControladorTest {
             .andExpect(jsonPath("$.data[0].idJornada").value(id))
             .andExpect(jsonPath("$.data[0].passos.length()").value(total))
             .andExpect(jsonPath("$.data[0].passos[0].id").value("p01"));
+    }
+
+    @Test void catalogoExecutivoNaoReutilizaVideoDaPreviaAdministrativaAntiga() throws Exception {
+        final String idAntigo = "previa-administrativa-presidente";
+        preparar(PerfilAcesso.PRESIDENTE, idAntigo, 3);
+        var cliente = mvc(temporarios);
+        cliente.perform(get(BASE).principal(sessao(PerfilAcesso.PRESIDENTE)))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.data.length()").value(0));
+        cliente.perform(get(BASE + "/" + idAntigo + "/jornada.mp4")
+                .principal(sessao(PerfilAcesso.PRESIDENTE)))
+            .andExpect(status().isNotFound()).andExpect(content().bytes(new byte[0]));
     }
 
     @Test void videosUsamRangeComOsBytesSelecionadosENaoSaoCacheados() throws Exception {

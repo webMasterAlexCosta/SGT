@@ -112,6 +112,12 @@ const BarraLateral = ({
       </div>
 
       <nav className={estilos.menuNavegacao} aria-label="Navegação principal">
+        {permissoes.executivo && (
+          <>
+            <ItemNavegacao icone={LayoutDashboard} rotulo="Painel Executivo" id="/painel-executivo" ativo={localizacao.pathname === "/painel-executivo"} aoNavegar={onNavigate} />
+            <ItemNavegacao icone={FileBarChart} rotulo="Relatório Consolidado" id="/relatorio-executivo" ativo={localizacao.pathname === "/relatorio-executivo"} aoNavegar={onNavigate} />
+          </>
+        )}
         {permissoes.painel && (
           <ItemNavegacao
             icone={LayoutDashboard}

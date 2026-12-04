@@ -305,7 +305,13 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
                                 filtro.lotacaoId(), filtro.jornadaId());
             };
         }
-        JsonNode arvore = minimizarConteudo(objectMapper.valueToTree(valor), filtro.tipo(), usuario);
+        JsonNode projecao = objectMapper.valueToTree(valor);
+        // Este contrato é a fotografia formal 1.4.5. A cobertura aditiva do relatório
+        // operacional não muda o JSON, o hash ou a comparação de uma emissão já registrada.
+        if (filtro.tipo() == TipoRelatorioAdministrativo.ABSENTEISMO && projecao.isArray()) {
+            for (JsonNode linha : projecao) if (linha instanceof ObjectNode item) item.remove("diasComLancamento");
+        }
+        JsonNode arvore = minimizarConteudo(projecao, filtro.tipo(), usuario);
         byte[] bytes;
         try {
             bytes = objectMapper.writeValueAsBytes(arvore);
@@ -387,7 +393,7 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
 
     private UsuarioAplicacao usuarioLeitor() {
         UsuarioAplicacao usuario = acesso.usuarioAtual();
-        if (!acesso.podeAcessarRelatoriosGestao(usuario)) {
+        if (acesso.ehPresidente(usuario) || !acesso.podeAcessarRelatoriosGestao(usuario)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Seu perfil não possui acesso aos relatórios administrativos.");
         }
@@ -395,8 +401,7 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
     }
 
     private void exigirAcesso(UsuarioAplicacao usuario, EmissaoRelatorioAdministrativo emissao) {
-        if (acesso.ehAdministrador(usuario) || acesso.ehGestorNacional(usuario)
-                || acesso.ehPresidente(usuario)) return;
+        if (acesso.ehAdministrador(usuario) || acesso.ehGestorNacional(usuario)) return;
         if (acesso.ehGestorEstadual(usuario)) {
             SuperintendenciaEstadual se = acesso.superintendenciaEfetiva(usuario);
             if (se != null && Objects.equals(se.getId(), emissao.getSuperintendenciaEscopoId())) return;

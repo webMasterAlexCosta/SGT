@@ -51,12 +51,12 @@ const apresentacoes: Readonly<Record<PerfilAcesso, ApresentacaoManual>> = {
     ],
   },
   PRESIDENTE: {
-    introducao: 'Consulte indicadores nacionais consolidados, contratos e prévias administrativas no escopo da sua conta.',
-    capituloInicial: 'painel-gerencial',
+    introducao: 'Acompanhe indicadores nacionais, compare as unidades federativas e baixe o relatório consolidado, sem dados individuais.',
+    capituloInicial: 'painel-executivo',
     sugestoes: [
-      sugestao('painel-gerencial', 'totais-nacionais', 'Comparar totais nacionais'),
-      sugestao('emissoes-administrativas', 'consultar-previa', 'Consultar uma prévia'),
-      sugestao('contratos-efetivo', 'consultar-contrato', 'Consultar um contrato'),
+      sugestao('painel-executivo', 'selecionar-recorte', 'Escolher a competência e o corte'),
+      sugestao('painel-executivo', 'ler-indicadores', 'Ler os totais nacionais'),
+      sugestao('relatorio-executivo', 'baixar-consolidado', 'Baixar o relatório consolidado'),
     ],
   },
   ADMINISTRADOR: {

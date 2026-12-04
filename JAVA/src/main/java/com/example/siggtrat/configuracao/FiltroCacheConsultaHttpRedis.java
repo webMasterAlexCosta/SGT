@@ -87,7 +87,11 @@ public class FiltroCacheConsultaHttpRedis extends OncePerRequestFilter {
 
         // Estes endpoints possuem estado de sessão, credenciais ou conteúdo que
         // não deve ser reaproveitado por uma camada de cache HTTP.
-        return uri.startsWith("/api/autenticacao/")
+        return uri.equals("/api/painel-executivo")
+                // O corte e a cobertura são autoritativos nesta resposta, não
+                // reaproveite payloads de uma apuração anterior do mesmo mês.
+                || uri.equals("/api/relatorios/absenteismo") || uri.startsWith("/api/relatorios/absenteismo/")
+                || uri.startsWith("/api/autenticacao/")
                 // Uma grafia codificada pode chegar ao mesmo controlador após a
                 // decodificação MVC. Nunca decidir a autorização a partir de um HIT.
                 // Provas históricas podem referenciar fontes pessoais restritas.

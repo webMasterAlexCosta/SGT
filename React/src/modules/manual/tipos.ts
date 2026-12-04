@@ -5,13 +5,14 @@ export type GrupoManual = 'Indicadores e relatórios' | 'Operação' | 'Cadastro
 
 export type IdCapituloManual =
   | 'painel-gerencial' | 'relatorios-gerenciais' | 'emissoes-administrativas'
+  | 'painel-executivo' | 'relatorio-executivo'
   | 'frequencia-diaria' | 'excecoes-adicionais' | 'ocorrencias' | 'pendencias-administrativas' | 'pessoas-vinculos'
   | 'contratos-efetivo' | 'empresas-contratadas' | 'historico-provas' | 'feriados-folgas' | 'lotacoes-turnos'
   | 'estrutura-organizacional' | 'catalogos-operacionais' | 'meu-perfil' | 'usuarios-acessos'
   | 'permissoes-excepcionais' | 'configuracoes-sistema' | 'logs-auditoria';
 
 type RotaTelaManual =
-  | '/painel' | '/frequencia' | '/frequencia-ajustes' | '/ocorrencias' | '/pendencias'
+  | '/painel' | '/painel-executivo' | '/relatorio-executivo' | '/frequencia' | '/frequencia-ajustes' | '/ocorrencias' | '/pendencias'
   | '/pessoas' | '/contratos' | '/empresas-contratadas' | '/historico'
   | '/relatorios' | '/relatorio-mensal' | '/relatorio-absenteismo' | '/relatorios-administrativos'
   | '/calendario-folgas' | '/lotacoes' | '/turnos' | '/estrutura-organizacional'
@@ -52,7 +53,7 @@ export interface CapituloManual {
 type PermissaoManual = (usuario: AuthenticatedUser) => boolean;
 
 export type IdJornadaDidatica = 'frequencia-operacional' | 'contrato-publicacao-local'
-  | 'frequencia-leitura-estadual' | 'frequencia-mensal-nacional' | 'previa-administrativa-presidente'
+  | 'frequencia-leitura-estadual' | 'frequencia-mensal-nacional'
   | 'parametros-consulta-admin' | 'revisao-solicitar-operacional' | 'revisao-decidir-local';
 
 export type IdPassoDidatico = 'p01' | 'p02' | 'p03' | 'p04' | 'p05' | 'p06' | 'p07' | 'p08' | 'p09';

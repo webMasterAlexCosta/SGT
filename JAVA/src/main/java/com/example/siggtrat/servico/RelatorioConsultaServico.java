@@ -1,5 +1,6 @@
 package com.example.siggtrat.servico;
 
+import com.example.siggtrat.dto.PeriodoAbsenteismoDTO;
 import com.example.siggtrat.constante.ConstantesDominio;
 import com.example.siggtrat.dto.RelatorioAbsenteismoDTO;
 import com.example.siggtrat.dto.RelatorioAbsenteismoPaginaDTO;
@@ -196,36 +197,28 @@ public class RelatorioConsultaServico implements com.example.siggtrat.diagnostic
         return relatorioTerceirizadosServico.consultar(
                 busca, status, contratoId, semContrato, lotacaoId, page, size);
     }
-    public List<RelatorioAbsenteismoDTO> gerarRelatorioAbsenteismo(
-            int mes,
-            int ano,
-            Long contratoId,
-            Long lotacaoId,
-            Long jornadaId
-    ) {
-        if (mes < 1 || mes > 12 || ano < 2000 || ano > 2200)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Competência inválida.");
-        YearMonth referencia = YearMonth.of(ano, mes);
-        Collection<Long> contratos = contratoId == null ? null : List.of(contratoId);
-        return relatorioFrequenciaConsolidadoServico.gerarAbsenteismo(
-                referencia.atDay(1), referencia.atEndOfMonth(), contratos, lotacaoId, jornadaId);
+    public PeriodoAbsenteismoDTO periodoAbsenteismo(int mes, int ano, LocalDate corte) {
+        YearMonth competencia = validarCompetencia(mes, ano);
+        return PeriodoAbsenteismoDTO.competenciaOperacional(competencia, corte,
+                java.time.Clock.system(com.example.siggtrat.utilitario.RelogioSistema.ZONA));
     }
 
-    public RelatorioAbsenteismoPaginaDTO gerarRelatorioAbsenteismoPaginado(
-            int mes, int ano, Long contratoId, Long lotacaoId, Long jornadaId,
-            Integer pagina, Integer tamanho) {
-        YearMonth referencia = validarCompetencia(mes, ano);
-        Collection<Long> contratos = contratoId == null ? null : List.of(contratoId);
-        return relatorioFrequenciaConsolidadoServico.gerarAbsenteismoPagina(
-                referencia.atDay(1), referencia.atEndOfMonth(), contratos, lotacaoId, jornadaId, pagina, tamanho);
+    public List<RelatorioAbsenteismoDTO> gerarRelatorioAbsenteismo(PeriodoAbsenteismoDTO periodo,
+            Long contratoId, Long lotacaoId, Long jornadaId) {
+        return relatorioFrequenciaConsolidadoServico.gerarAbsenteismo(periodo,
+                contratoId == null ? null : List.of(contratoId), lotacaoId, jornadaId, null, null);
     }
 
-    public RelatorioAbsenteismoResumoDTO gerarResumoAbsenteismo(
-            int mes, int ano, Long contratoId, Long lotacaoId, Long jornadaId, int limiteDisrupcao) {
-        YearMonth referencia = validarCompetencia(mes, ano);
-        Collection<Long> contratos = contratoId == null ? null : List.of(contratoId);
-        return relatorioFrequenciaConsolidadoServico.gerarResumoAbsenteismo(
-                referencia.atDay(1), referencia.atEndOfMonth(), contratos, lotacaoId, jornadaId, limiteDisrupcao);
+    public RelatorioAbsenteismoPaginaDTO gerarRelatorioAbsenteismoPaginado(PeriodoAbsenteismoDTO periodo,
+            Long contratoId, Long lotacaoId, Long jornadaId, Integer pagina, Integer tamanho) {
+        return relatorioFrequenciaConsolidadoServico.gerarAbsenteismoPagina(periodo,
+                contratoId == null ? null : List.of(contratoId), lotacaoId, jornadaId, pagina, tamanho);
+    }
+
+    public RelatorioAbsenteismoResumoDTO gerarResumoAbsenteismo(PeriodoAbsenteismoDTO periodo,
+            Long contratoId, Long lotacaoId, Long jornadaId, int limiteDisrupcao) {
+        return relatorioFrequenciaConsolidadoServico.gerarResumoAbsenteismo(periodo,
+                contratoId == null ? null : List.of(contratoId), lotacaoId, jornadaId, limiteDisrupcao);
     }
 
     private YearMonth validarCompetencia(int mes, int ano) {

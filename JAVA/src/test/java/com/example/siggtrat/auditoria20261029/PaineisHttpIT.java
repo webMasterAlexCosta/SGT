@@ -73,7 +73,7 @@ class PaineisHttpIT extends AuditoriaHttpSuporte {
     @Test
     @org.springframework.transaction.annotation.Transactional(
             propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
-    void gestaoEVisaoPresidenciaPossuemContratoConsolidadoSemDetalhamentoOperacional() throws Exception {
+    void gestaoPreservaSeuPainelEPresidenciaRecebeSomenteConsolidadoExecutivo() throws Exception {
         Cenario c = criarCenarioPersistido(); registrar(c);
         JsonNode gestao = dados(executar(c.localA, get("/api/painel/gestao")
                 .param("referencia", DATA.toString()).param("periodoDias", "7"), 200,
@@ -83,19 +83,27 @@ class PaineisHttpIT extends AuditoriaHttpSuporte {
         assertEquals(DATA.toString(), gestao.path("referencia").asText());
         assertEquals(7, gestao.path("periodo").path("dias").asInt());
         assertEquals(7, gestao.path("evolucao").size());
-        JsonNode presidente = dados(executar(c.presidente, get("/api/painel/gestao")
-                .param("referencia", DATA.toString()).param("periodoDias", "7"), 200,
-                "Presidência consulta consolidado nacional por Gestão Estadual"));
-        assertEquals("NACIONAL", presidente.path("escopo").path("nivel").asText());
-        assertFalse(presidente.path("escopo").path("permiteDetalhamentoOperacional").asBoolean());
-        JsonNode filtros = dados(executar(c.presidente, get("/api/painel/efetivo/filtros")
-                .param("referencia", DATA.toString()), 200, "Filtros da Presidência minimizam dimensões operacionais"));
-        assertFalse(filtros.path("permiteDetalhamentoOperacional").asBoolean());
-        assertTrue(filtros.path("lotacoes").isEmpty());
-        assertTrue(filtros.path("turnos").isEmpty());
-        assertTrue(filtros.path("cargos").isEmpty());
-        assertTrue(dados(executar(c.presidente, get("/api/painel/atividades"), 200,
-                "Presidência não recebe nomes dos operadores")).path("content").isEmpty());
+        JsonNode presidente = dados(executar(c.presidente, get("/api/painel-executivo")
+                .param("competencia", java.time.YearMonth.from(DATA).toString()).param("dataCorte", DATA.toString()),
+                200, "Presidência consulta apenas o consolidado executivo sem detalhe pessoal"));
+        assertEquals(DATA.toString(), presidente.path("periodo").path("dataCorte").asText());
+        assertTrue(presidente.path("total").isObject());
+        assertTrue(presidente.path("estados").isArray());
+        assertTrue(presidente.path("evolucao").isArray());
+        assertTrue(presidente.findValues("contratoId").isEmpty());
+        assertTrue(presidente.findValues("empregadoId").isEmpty());
+        assertTrue(presidente.findValues("matricula").isEmpty());
+        for (String rota : java.util.List.of("/api/painel/gestao", "/api/painel/efetivo/filtros",
+                "/api/painel/atividades", "/api/pessoas", "/api/contratos", "/api/ocorrencias",
+                "/api/relatorios/frequencia-consolidada", "/api/relatorios/administrativos/emissoes")) {
+            executar(c.presidente, get(rota), 403, "Presidência delega a visão operacional: " + rota);
+        }
+        for (var outro : java.util.List.of(c.admin,c.nacional,c.estadualA,c.localA,c.operacionalA)) {
+            executar(outro, get("/api/painel-executivo"), 403, "Painel executivo exclusivo da Presidência");
+        }
+        for (String rota : java.util.List.of("/api/autenticacao/sessao", "/api/usuarios/meu-perfil", "/api/perfil/2fa/status")) {
+            executar(c.presidente, get(rota), 200, "Acesso autenticado às informações da própria conta: " + rota);
+        }
         executar(c.presidente, get("/api/painel/estatisticas"), 403, "Detalhamento cadastral exige perfil operacional de gestão");
         executar(c.presidente, get("/api/painel/ranking-lotacoes").param("inicio", DATA.toString())
                 .param("fim", DATA.toString()), 403, "Presidência não acessa ranking por lotação");

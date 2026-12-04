@@ -99,6 +99,28 @@ class RelatorioFrequenciaCanonicaIT extends PostgresIntegrationTestSupport {
         assertEquals(resultado.registros(), exportadas);
     }
 
+    @Test void absenteismoAteCorteConciliaPaginaResumoELotesSemContarFuturoOuPendenciaComoFalta() {
+        Fixture f = fixture(false);
+        frequencia(f, f.alocacaoA, JULHO, "ATESTADO");
+        frequencia(f, f.alocacaoA, JULHO.plusDays(7), "FALTA");
+        frequencia(f, f.alocacaoA, JULHO.plusDays(13), "ATESTADO"); // posterior ao corte; deve ser excluído
+        em.flush(); autenticar(f.gestorA);
+        // Escala: terça e quarta; 01/07 AT, 07/07 sem lançamento e 08/07 F.
+        var periodo = com.example.siggtrat.dto.PeriodoAbsenteismoDTO.apurar(JULHO, JULHO.withDayOfMonth(31),
+                JULHO.plusDays(7), Clock.fixed(Instant.parse("2026-07-09T12:00:00Z"), ZoneOffset.UTC));
+        var contratos = List.of(f.contrato.getId());
+        var pagina = relatorios.gerarAbsenteismoPagina(periodo, contratos, null, null, 0, 25);
+        var resumo = relatorios.gerarResumoAbsenteismo(periodo, contratos, null, null, 50);
+        var arquivos = new ArrayList<com.example.siggtrat.dto.RelatorioAbsenteismoDTO>();
+        assertEquals(1, relatorios.processarAbsenteismoEmLotes(periodo, contratos, null, null, 100, arquivos::addAll));
+        assertEquals(periodo, pagina.periodo()); assertEquals(periodo, resumo.periodo());
+        assertEquals(pagina.registros(), arquivos); assertEquals(3, pagina.registros().getFirst().diasTrabalhaveis());
+        assertEquals(2, pagina.registros().getFirst().diasComLancamento());
+        assertEquals(1, resumo.faltas()); assertEquals(1, resumo.atestados());
+        assertEquals(66.67, resumo.taxaGeral()); assertEquals(1, resumo.cobertura().diasPendentes());
+        assertEquals(66.67, resumo.cobertura().percentual()); assertTrue(resumo.cobertura().provisorio());
+    }
+
     @Test void canonicidadeRespeitaEscopoDoDiaEDimensoesAntesDeContar() {
         Fixture f = fixture(true);
         autenticar(f.gestorA);

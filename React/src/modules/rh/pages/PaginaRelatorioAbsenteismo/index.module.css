@@ -1115,3 +1115,8 @@
 .avisoRevisaoRelatorio span { font-size: .78rem; line-height: 1.45; }
 .seletorTamanhoPagina { display: inline-flex; align-items: center; gap: .35rem; color: #64748b; font-size: .75rem; }
 .seletorTamanhoPagina select { border: 1px solid #cbd5e1; border-radius: .4rem; padding: .3rem .4rem; background: #fff; color: #0f172a; }
+
+/* A cobertura é informação do relatório inteiro, disponível sem passar o mouse. */
+.apuracao { padding: .85rem 1rem; margin: 0 0 1rem; border: 1px solid #c4d9e6; border-left: .25rem solid #075478; border-radius: .5rem; background: #f4f9fc; color: #18394a; }
+.apuracao h2 { margin: 0 0 .35rem; font-size: 1rem; }
+.apuracao p { margin: .2rem 0; font-size: .9rem; line-height: 1.4; }

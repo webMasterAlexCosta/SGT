@@ -44,11 +44,23 @@ it('logout desmonta os dados de página e o painel global de exportação imedia
   await screen.findByText('Login sintético');
   expect(screen.queryByTestId('dados-carregados')).toBeNull(); expect(screen.queryByTestId('tarefas-carregadas')).toBeNull();
 });
-it('Presidente atravessa a rota real de ocorrência em leitura específica sem busca geral ou escrita', async () => {
-  auth.user = { id: 903, username: 'presidente-sintetico', perfil: 'PRESIDENTE', autoridade: 'PERFIL_PRESIDENTE' };
-  render(arvore('/ocorrencias'));
-  expect(await screen.findByRole('form', { name: 'Consultar ocorrência por ID' })).toBeInTheDocument();
-  expect(screen.queryByText('Acesso negado')).not.toBeInTheDocument();
-  expect(screen.queryByLabelText('Nome ou CPF do colaborador')).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: /Nova ocorrência|Novo registro/i })).not.toBeInTheDocument();
+const presidente = { id: 903, username: 'presidente-sintetico', perfil: 'PRESIDENTE', autoridade: 'PERFIL_PRESIDENTE' };
+vi.mock('../src/modules/painel/pages/PainelExecutivo/index.tsx', () => ({
+  default: ({ visao }) => <h1>{visao === 'painel' ? 'Painel Executivo' : 'Relatório Consolidado'}</h1>,
+}));
+it.each(['/contratos', '/pessoas', '/ocorrencias', '/relatorios-administrativos', '/relatorio-absenteismo'])('Presidência não monta a rota operacional %s', async (rota) => {
+  auth.user = presidente;
+  render(arvore(rota));
+  expect(await screen.findByRole('heading', { name: 'Acesso não autorizado' })).toBeInTheDocument();
+  expect(screen.queryByRole('form', { name: 'Consultar ocorrência por ID' })).not.toBeInTheDocument();
+});
+it.each([['/', 'Painel Executivo'], ['/painel', 'Painel Executivo'], ['/relatorio-executivo', 'Relatório Consolidado']])(
+  'Presidência abre somente a visão executiva em %s', async (rota, titulo) => {
+    auth.user = presidente;
+    render(arvore(rota));
+    expect(await screen.findByRole('heading', { name: titulo })).toBeInTheDocument();
+  });
+it('Gestor Local não recebe a tela reservada à Presidência', async () => {
+  render(arvore('/relatorio-executivo'));
+  expect(await screen.findByRole('heading', { name: 'Acesso não autorizado' })).toBeInTheDocument();
 });

@@ -16,12 +16,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
-/** PER-011: a autorização nacional preserva indicadores sem expor a identidade pessoal. */
+/** PER-011: a Gestão Nacional recebe sua projeção de auditoria e a Presidência somente o painel executivo. */
 class RelatoriosMinimizacaoHttpIT extends AuditoriaHttpSuporte {
     @ParameterizedTest
     @ValueSource(strings = {"frequencia-consolidada", "frequencia-consolidada/paginada", "absenteismo",
             "absenteismo/paginado", "absenteismo/resumo", "horas-trabalhadas", "terceirizados/consolidado"})
-    void presidenciaRecebeIdsEIndicadoresSemNomeCanarioEmConsultasEPaginas(String rota) throws Exception {
+    void gestaoNacionalPreservaIndicadoresEMinimizaDadosRestritos_PresidenciaNaoConsultaIndividuos(String rota) throws Exception {
         Cenario c = criarCenario();
         String canario = configurarCanario(c);
         // A presença nominal do controle exige fonte sintética válida no período.
@@ -29,8 +29,9 @@ class RelatoriosMinimizacaoHttpIT extends AuditoriaHttpSuporte {
         registrar(c);
         JsonNode local = dados(executar(c.localA, consulta(rota, c), 200,
                 "Fonte nominal da Gestão Local antes de comparar minimização " + rota));
-        JsonNode institucional = dados(executar(c.presidente, consulta(rota, c), 200,
-                "PER-011 Presidência consulta indicadores sem identificação pessoal " + rota));
+        executar(c.presidente, consulta(rota, c), 403, "Presidência não possui consultas operacionais por pessoa");
+        JsonNode institucional = dados(executar(c.nacional, consulta(rota, c), 200,
+                "PER-011 Gestão Nacional consulta indicadores na projeção de auditoria " + rota));
         JsonNode linhasLocais = linhas(local, rota);
         JsonNode linhasInstitucionais = linhas(institucional, rota);
         assertEquals(1, linhasLocais.size(), "O teste precisa de uma pessoa real no relatório.");
@@ -39,15 +40,20 @@ class RelatoriosMinimizacaoHttpIT extends AuditoriaHttpSuporte {
         JsonNode linha = linhasInstitucionais.get(0);
         String campoId = rota.startsWith("terceirizados") ? "id" : "empregadoId";
         assertAll(
-                () -> assertFalse(institucional.toString().contains(canario),
-                        "Nome pessoal canário vazou na consulta institucional " + rota),
-                () -> assertTrue(linha.path("nome").isNull() || linha.path("nome").isMissingNode(),
-                        "A política institucional exige nome ausente/null."),
+                () -> assertEquals(canario, linha.path("nome").asText(),
+                        "Na Gestão Nacional o nome é visível, diferentemente do painel executivo agregado."),
                 () -> assertEquals(c.empregadoA.getId().longValue(), linha.path(campoId).asLong()),
                 () -> assertEquals(semIdentidade(linhasLocais.get(0)), semIdentidade(linha),
                         "IDs, dimensões e totais permanecem iguais ao recorte local."),
-                () -> assertFalse(linha.path("cpf").isTextual() && !linha.path("cpf").asText().isBlank()),
-                () -> assertFalse(linha.path("matricula").isTextual() && !linha.path("matricula").asText().isBlank()));
+                () -> assertFalse(institucional.toString().contains(c.pessoaA.getCpf()),
+                        "A auditoria não recebe CPF integral."));
+        if (rota.startsWith("terceirizados")) {
+            String cpf = linhasLocais.get(0).path("cpf").asText();
+            String matricula = linhasLocais.get(0).path("matricula").asText();
+            assertFalse(cpf.isBlank()); assertFalse(matricula.isBlank());
+            assertEquals("***.***.***-" + cpf.substring(cpf.length() - 2), linha.path("cpf").asText());
+            assertEquals("*".repeat(matricula.length() - 2) + matricula.substring(matricula.length() - 2), linha.path("matricula").asText());
+        }
         if (rota.equals("frequencia-consolidada")) {
             assertEquals(local.path("totais"), institucional.path("totais"));
             assertEquals(1, institucional.path("totais").path("faltas").asInt());
@@ -60,7 +66,7 @@ class RelatoriosMinimizacaoHttpIT extends AuditoriaHttpSuporte {
 
     @ParameterizedTest
     @CsvSource({"FREQUENCIA_CONSOLIDADA,obter", "FREQUENCIA_CONSOLIDADA,comparar", "ABSENTEISMO,obter", "ABSENTEISMO,comparar"})
-    void leituraInstitucionalDeEmissaoLocalMinimizaSemReescreverProva(String tipo, String operacao) throws Exception {
+    void gestaoNacionalConsultaEmissaoSemReescreverProvaEPresidenciaNaoTemAcessoFormal(String tipo, String operacao) throws Exception {
         Cenario c = criarCenario();
         String canario = configurarCanario(c);
         // A presença nominal do controle exige fonte sintética válida no período.
@@ -76,9 +82,11 @@ class RelatoriosMinimizacaoHttpIT extends AuditoriaHttpSuporte {
         assertTrue(original.path("conteudo").toString().contains(canario), "Canário precisa constar da prova original.");
         em.flush(); em.clear();
         byte[] gzipOriginal = em.find(EmissaoRelatorioAdministrativo.class, id).getConteudoSnapshotGzip().clone();
-        JsonNode leitura = dados(executar(c.presidente, get("/api/relatorios/administrativos/emissoes/" + id
-                        + (operacao.equals("comparar") ? "/comparacao-vigente" : "")),
-                200, "PER-011 projeção autorizada da emissão local pela Presidência: " + operacao + " " + tipo));
+        String rotaEmissao = "/api/relatorios/administrativos/emissoes/" + id
+                + (operacao.equals("comparar") ? "/comparacao-vigente" : "");
+        executar(c.presidente, get(rotaEmissao), 403, "Presidência não consulta emissão ou comparação operacional");
+        JsonNode leitura = dados(executar(c.nacional, get(rotaEmissao),
+                200, "PER-011 Gestão Nacional consulta a emissão pela projeção de auditoria: " + operacao + " " + tipo));
         JsonNode historico = leitura.path(operacao.equals("comparar") ? "conteudoHistorico" : "conteudo");
         JsonNode vigente = operacao.equals("comparar") ? leitura.path("conteudoVigente") : historico;
         String hashRecebido = operacao.equals("comparar") ? leitura.path("hashHistorico").asText()
@@ -91,8 +99,8 @@ class RelatoriosMinimizacaoHttpIT extends AuditoriaHttpSuporte {
         assertEquals(1, linhas(historico, rota).size());
         assertEquals(1, linhas(vigente, rota).size());
         assertAll(
-                () -> assertFalse(leitura.toString().contains(canario),
-                        "A leitura/comparação institucional não pode devolver o JSON nominal armazenado."),
+                () -> assertEquals(canario, linhas(historico, rota).get(0).path("nome").asText()),
+                () -> assertEquals(canario, linhas(vigente, rota).get(0).path("nome").asText()),
                 () -> assertEquals(semIdentidade(linhas(original.path("conteudo"), rota).get(0)),
                         semIdentidade(linhas(historico, rota).get(0)), "A minimização mantém IDs e indicadores históricos."),
                 () -> assertEquals(semIdentidade(linhas(original.path("conteudo"), rota).get(0)),
@@ -108,7 +116,7 @@ class RelatoriosMinimizacaoHttpIT extends AuditoriaHttpSuporte {
     }
 
     private String configurarCanario(Cenario c) {
-        String nome = "CANARIOPRESIDENCIA" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+        String nome = "NOMEDEENSAIO" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         c.pessoaA.setNome(nome); c.empregadoA.setNome(nome);
         em.flush(); return nome;
     }

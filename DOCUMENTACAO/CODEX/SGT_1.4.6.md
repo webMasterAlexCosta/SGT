@@ -1,0 +1,29 @@
+# SGT 1.4.6 — Presidência, frequência e absenteísmo
+
+## Checkpoint de recuperação
+
+Antes de alterar o código, a árvore publicada `7ef1a341e4bfdedec56692383ed29382921022e1` foi confirmada no remoto e registrada sem mudanças no checkpoint local `142928daae914e6c6eb4f62cca77b7e102d25e55`. Resultado de referência: 102 testes React e 23 Java dirigidos, sem falhas. O JAR anterior (1.4.5, SHA-256 `81659a9ebe1a3477135134ae7da0b5edd51c32f74afd28551b84c6a59559ffcf`) e o bundle Git foram copiados e conferidos no laboratório privado. Não foi necessário mexer nas configurações ou nos bancos existentes.
+
+## Três alterações solicitadas
+
+1. **Consolidado de frequência operacional.** O PDF e a planilha usam a mesma soma geral de alocações e de situações P, PP, F, AT, D e RT, minutos físicos, noturnos reais e pagáveis. O PDF conserva as linhas do relatório; o total é somado uma única vez sobre todos os lotes, mesmo quando o intervalo é dividido em blocos de datas para impressão.
+2. **Absenteísmo operacional.** No fuso de Brasília, a competência em andamento considera até ontem, inclusive. A consulta pode reenviar o mesmo corte ao paginar ou gerar os arquivos; a API permite recorte anterior na competência quando explicitado. Por padrão, meses já transcorridos abrangem toda a competência. Apuração provisória significa recorte ainda parcial ou dias previstos sem lançamento válido, não um novo estado de fechamento. Cobertura = lançamentos válidos nos dias previstos / total de dias previstos; dias aqui representam pessoa × dia elegível. Absenteísmo = (faltas + atestados) / dias previstos no recorte, sem atribuir ausência à pendência. A data de corte limita a data do fato; não é uma fotografia do que já era conhecido naquele instante. O servidor transmite o corte para a consulta, paginação e geração de PDF/XLSX direta e por fila. Exportações operacionais podem refletir registros que mudaram após a consulta, mantendo exatamente o recorte confirmado. Não reemite versões administrativas nem modifica dados ou regras de frequência existentes.
+3. **Presidência.** Entradas de trabalho: Painel Executivo e Relatório Consolidado. Mostra somente indicadores nacionais e agregados por UF/dia, filtrados pela mesma competência e data de corte. Se a fonte histórica não comprova UF, a linha sem UF entra no Brasil e não é atribuída a um estado. A Presidência pode baixar PDF/XLSX a partir dos mesmos dados agregados exibidos, sem ação formal nem exposição de contratos, pessoas, ocorrências ou anexos individuais. O servidor restringe o perfil, inclusive fora da interface, e preserva os acessos de conta própria (sessão, senha, segundo fator e foto do titular). Os gestores e a administração mantêm os respectivos módulos operacionais. O manual integrado da Presidência descreve o novo fluxo, sem reutilizar o vídeo de prévia administrativa da versão anterior. A mídia dos demais perfis permanece fora do JAR.
+
+## Build e validação
+
+Use a toolchain fixada no [projeto](TOOLCHAIN.md). No módulo `React/`, execução sem dotenv operacional: `SGT_PUBLIC_ENV_TEMPLATE="$PWD/.env.example" npm run build`, depois `npm run sync:java` (integra estáticos) e `npm run sync:java:check`. No módulo `JAVA/`, `bash ./mvnw -B -ntp -T1 clean package`. A versão Maven e a exibida pelo frontend são 1.4.6. O JAR sai em `JAVA/target/SGT.jar`. Confira a SHA-256 antes de repetir os ensaios. O destino de produção e a rede física corporativa não fazem parte desta instalação de laboratório.
+
+### Evidência técnica do candidato
+
+- Maven Wrapper, com repositório local, executou `clean package`: **884 testes Java**, sem falhas, erros ou skips. O conjunto inclui a paridade PDF/XLSX num ensaio com 103 alocações, três lotes e múltiplas páginas, cenários de ausência de base, corte de Brasília, fronteira dos relatórios formais e autorização da Presidência.
+- TypeScript estrito e Vite passaram com Node 26.13.0/npm 12.2.2. As 13 verificações do sincronizador passaram; 116 estáticos ativos no JAR conferem byte a byte com o manifesto, sem vídeos ou legendas empacotados.
+- JAR **84.259.281 bytes**, SHA-256 `bedb9c94568a1dd5dc4f3a6d1b4340c98ff286acd31b240df5635bc9b1a8b0f5`; SHA-256 do manifesto Vite `e48a2ad8d875a02a028143c9130762685e400edbbf5c2939353ec1be7a9b9e7c`.
+
+### Ensaio funcional do mesmo JAR
+
+Em uma instância de teste do PostgreSQL 18.6 no Fedora, com role limitada, Redis desligado e HTTPS restrito a loopback, dois processos Chrome independentes autenticaram simultaneamente como Presidente e Gestor Nacional. Não eram VMs ou computadores distintos. Nove etapas pela interface passaram, incluindo aberturas de telas, filtros, consolidação e os oito downloads (Presidência Brasil e RJ; absenteísmo e frequência da Gestão Nacional, cada um em PDF e XLSX). Os documentos foram relidos e conciliados com a apuração independente: 28 de 28 conferências de SQL, API e conteúdo dos arquivos passaram.
+
+Foram usados quatro contratos, onze pessoas fictícias, duas UFs e expedientes de 8h e 4h. No corte de 03/12/2026, o recorte nacional conciliou **9 de 11** pessoa-dias previstos (**81,82%** de cobertura), **2** pendências, **3** ausências (**27,27%** de absenteísmo), **4** presenças integrais, **2** parciais e **34h** físicas/pagáveis. O PDF operacional apresenta a mesma soma geral do Excel. Um lançamento válido em 04/12 persistiu, mas ficou fora da apuração até 03/12. No corte anterior às vigências, a interface executiva mostrou ausência de base sem inventar uma taxa. Os estados RJ e SP reconciliaram com o total nacional.
+
+O ensaio não modificou bancos de uso, não valida a rede física corporativa, o destino/escala nacional de produção nem toda a suíte opt-in de integração histórica. Os testes opt-in que ainda codificam o antigo acesso individual da Presidência não são evidência de aceite desta versão. Este é um candidato local; não houve push ou implantação desta alteração.

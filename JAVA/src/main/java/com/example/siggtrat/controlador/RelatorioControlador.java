@@ -22,7 +22,6 @@ import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.time.LocalDate;
-import java.time.YearMonth;
 import java.util.List;
 import java.util.UUID;
 
@@ -31,7 +30,6 @@ import java.util.UUID;
 @PreAuthorize("hasAnyAuthority(" +
         "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_ADMINISTRADOR, " +
         "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_NACIONAL, " +
-        "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_PRESIDENTE, " +
         "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_ESTADUAL, " +
         "T(com.example.siggtrat.constante.ConstantesDominio).PERFIL_GESTOR_LOCAL)")
 public class RelatorioControlador implements com.example.siggtrat.diagnostico.DiagnosticoOperacao {
@@ -166,52 +164,57 @@ public class RelatorioControlador implements com.example.siggtrat.diagnostico.Di
     @GetMapping("/absenteismo")
     public ResponseEntity<List<RelatorioAbsenteismoDTO>> gerarRelatorioAbsenteismo(
             @RequestParam int mes, @RequestParam int ano,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) Long contratoId,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId) {
-        return ResponseEntity.ok(servico.gerarRelatorioAbsenteismo(mes, ano, contratoId, lotacaoId, jornadaId));
+        var periodo = servico.periodoAbsenteismo(mes, ano, dataCorte);
+        return ResponseEntity.ok().header("X-SGT-Data-Corte", periodo.dataCorte().toString())
+                .header("X-SGT-Periodo-Parcial", Boolean.toString(periodo.periodoParcial()))
+                .body(servico.gerarRelatorioAbsenteismo(periodo, contratoId, lotacaoId, jornadaId));
     }
 
     @GetMapping("/absenteismo/paginado")
     public ResponseEntity<RelatorioAbsenteismoPaginaDTO> gerarRelatorioAbsenteismoPaginado(
             @RequestParam int mes, @RequestParam int ano,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) Long contratoId,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId,
             @RequestParam(defaultValue = "0") Integer page,
             @RequestParam(defaultValue = "100") Integer size) {
         return ResponseEntity.ok(servico.gerarRelatorioAbsenteismoPaginado(
-                mes, ano, contratoId, lotacaoId, jornadaId, page, size));
+                servico.periodoAbsenteismo(mes, ano, dataCorte), contratoId, lotacaoId, jornadaId, page, size));
     }
 
     @GetMapping("/absenteismo/resumo")
     public ResponseEntity<RelatorioAbsenteismoResumoDTO> gerarResumoAbsenteismo(
             @RequestParam int mes, @RequestParam int ano,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) Long contratoId,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId,
             @RequestParam(defaultValue = "50") int limiteDisrupcao) {
         return ResponseEntity.ok(servico.gerarResumoAbsenteismo(
-                mes, ano, contratoId, lotacaoId, jornadaId, limiteDisrupcao));
+                servico.periodoAbsenteismo(mes, ano, dataCorte), contratoId, lotacaoId, jornadaId, limiteDisrupcao));
     }
 
     @GetMapping("/absenteismo/exportacao")
     public ResponseEntity<StreamingResponseBody> exportarAbsenteismo(
             @RequestParam int mes, @RequestParam int ano,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) Long contratoId,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId,
             @RequestParam(defaultValue = "3") double meta,
             @RequestParam(defaultValue = "50") double limiteDisrupcao,
             @RequestParam(defaultValue = "XLSX") String formato) {
-        if (mes < 1 || mes > 12 || ano < 2000 || ano > 2200)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Competência inválida.");
-        YearMonth referencia = YearMonth.of(ano, mes);
-        LocalDate inicio = referencia.atDay(1);
-        LocalDate fim = referencia.atEndOfMonth();
+        var periodo = servico.periodoAbsenteismo(mes, ano, dataCorte);
+        LocalDate inicio = periodo.inicio();
+        LocalDate fim = periodo.fim();
         List<Long> contratos = contratoId == null ? null : List.of(contratoId);
         String tipo = validarFormato(formato);
-        var contexto = exportacaoServico.criarContextoAbsenteismo(contratos, lotacaoId, jornadaId);
+        var contexto = exportacaoServico.criarContextoAbsenteismo(contratos, lotacaoId, jornadaId).comPeriodo(periodo);
         String nome = exportacaoServico.nomeArquivoAbsenteismo(contexto, tipo);
         StreamingResponseBody corpo = output -> {
             if ("PDF".equals(tipo)) {
@@ -228,6 +231,7 @@ public class RelatorioControlador implements com.example.siggtrat.diagnostico.Di
     @PostMapping("/absenteismo/exportacao/solicitacao")
     public ResponseEntity<ExportacaoRelatorioStatusDTO> solicitarExportacaoAbsenteismo(
             @RequestParam int mes, @RequestParam int ano,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) Long contratoId,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId,
@@ -235,12 +239,10 @@ public class RelatorioControlador implements com.example.siggtrat.diagnostico.Di
             @RequestParam(defaultValue = "50") double limiteDisrupcao,
             @RequestParam(defaultValue = "XLSX") String formato,
             @RequestParam(required = false) Long totalEstimado) {
-        if (mes < 1 || mes > 12 || ano < 2000 || ano > 2200)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Competência inválida.");
-        YearMonth referencia = YearMonth.of(ano, mes);
+        var periodo = servico.periodoAbsenteismo(mes, ano, dataCorte);
         List<Long> contratos = contratoId == null ? null : List.of(contratoId);
         return ResponseEntity.accepted().body(exportacaoAssincronaServico.solicitarAbsenteismo(
-                referencia.atDay(1), referencia.atEndOfMonth(), contratos, lotacaoId, jornadaId,
+                periodo, contratos, lotacaoId, jornadaId,
                 meta, limiteDisrupcao, formato, totalEstimado));
     }
 

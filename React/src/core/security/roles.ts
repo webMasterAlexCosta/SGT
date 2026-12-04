@@ -94,14 +94,12 @@ export const podeAcessarPainelGerencial = (usuario: unknown) =>
     usuario,
     AUTORIDADES.ADMINISTRADOR,
     AUTORIDADES.GESTOR_NACIONAL,
-    AUTORIDADES.PRESIDENTE,
     AUTORIDADES.GESTOR_ESTADUAL,
     AUTORIDADES.GESTOR_LOCAL,
   );
 
-// Relatorios operacionais do RelatorioControlador possuem seguranca de metodo
-// mais restritiva que o matcher HTTP geral: Presidente nao acessa frequencia
-// consolidada, absenteismo, terceirizados nem os jobs/arquivos dessas emissoes.
+// A Presidência recebe só o painel e o relatório agregados exclusivos.
+export const podeAcessarVisaoExecutiva = ePresidente;
 export const podeAcessarRelatorios = (usuario: unknown) =>
   possuiAutoridade(
     usuario,
@@ -113,21 +111,18 @@ export const podeAcessarRelatorios = (usuario: unknown) =>
 
 export const podeAcessarVisaoConsolidadaRelatorios = podeAcessarRelatorios;
 
-// O RelatorioAdministrativoControlador concede leitura/previa aos cinco perfis
-// gerenciais. A emissao formal tem um @PreAuthorize adicional que exclui o
-// Presidente; por isso leitura e emissao sao capacidades distintas no React.
+// Prévia e emissão administrativa não fazem parte da visão da Presidência.
 export const podeAcessarRelatoriosAdministrativos = (usuario: unknown) =>
   possuiAutoridade(
     usuario,
     AUTORIDADES.ADMINISTRADOR,
     AUTORIDADES.GESTOR_NACIONAL,
-    AUTORIDADES.PRESIDENTE,
     AUTORIDADES.GESTOR_ESTADUAL,
     AUTORIDADES.GESTOR_LOCAL,
   );
 
 export const podeEmitirRelatoriosAdministrativos = (usuario: unknown) =>
-  podeAcessarRelatoriosAdministrativos(usuario) && !ePresidente(usuario);
+  podeAcessarRelatoriosAdministrativos(usuario);
 
 export const podeAcessarRelatorioHorasTrabalhadas = (usuario: unknown) =>
   possuiAutoridade(
@@ -142,7 +137,6 @@ export const podeVisualizarContratos = (usuario: unknown) =>
     usuario,
     AUTORIDADES.ADMINISTRADOR,
     AUTORIDADES.GESTOR_NACIONAL,
-    AUTORIDADES.PRESIDENTE,
     AUTORIDADES.GESTOR_ESTADUAL,
     AUTORIDADES.GESTOR_LOCAL,
     AUTORIDADES.OPERACIONAL,
@@ -168,7 +162,6 @@ export const podeAcessarOcorrencias = (usuario: unknown) =>
   possuiAutoridade(
     usuario,
     AUTORIDADES.ADMINISTRADOR,
-    AUTORIDADES.PRESIDENTE,
     AUTORIDADES.GESTOR_NACIONAL,
     AUTORIDADES.GESTOR_ESTADUAL,
     AUTORIDADES.GESTOR_LOCAL,
@@ -194,7 +187,7 @@ export const podeGerenciarEmpregados = (usuario: unknown) =>
 // antigos permanecem exportados enquanto frequência/relatórios ainda consomem
 // a projeção de Empregado, mas não concedem capacidades adicionais.
 export const podeVisualizarPessoasVinculos = (usuario: unknown) =>
-  podeVisualizarEmpregados(usuario) || ePresidente(usuario);
+  podeVisualizarEmpregados(usuario);
 
 export const podeGerenciarPessoasVinculos = (usuario: unknown) =>
   podeGerenciarEmpregados(usuario);
@@ -219,7 +212,6 @@ export const podeVisualizarCalendario = (usuario: unknown) =>
     usuario,
     AUTORIDADES.ADMINISTRADOR,
     AUTORIDADES.GESTOR_NACIONAL,
-    AUTORIDADES.PRESIDENTE,
     AUTORIDADES.GESTOR_ESTADUAL,
     AUTORIDADES.GESTOR_LOCAL,
     AUTORIDADES.OPERACIONAL,
@@ -243,7 +235,6 @@ export const podeVisualizarEstruturaOrganizacional = (usuario: unknown) =>
     usuario,
     AUTORIDADES.ADMINISTRADOR,
     AUTORIDADES.GESTOR_NACIONAL,
-    AUTORIDADES.PRESIDENTE,
     AUTORIDADES.GESTOR_ESTADUAL,
     AUTORIDADES.GESTOR_LOCAL,
     AUTORIDADES.OPERACIONAL,
@@ -265,7 +256,7 @@ export const podeVisualizarCatalogosReferencia = (usuario: unknown) =>
 export const podeGerenciarCadastrosNacionais = (usuario: unknown) =>
   possuiAutoridade(usuario, AUTORIDADES.ADMINISTRADOR);
 
-export const podeVisualizarTiposContratacao = (usuario: unknown) => Boolean(obterAutoridade(usuario));
+export const podeVisualizarTiposContratacao = (usuario: unknown) => Boolean(obterAutoridade(usuario)) && !ePresidente(usuario);
 export const podeGerenciarTiposContratacao = (usuario: unknown) =>
   possuiAutoridade(usuario, AUTORIDADES.GESTOR_LOCAL);
 
@@ -286,7 +277,6 @@ export const podeAcessarPermissoesExcepcionais = (usuario: unknown) =>
     usuario,
     AUTORIDADES.ADMINISTRADOR,
     AUTORIDADES.GESTOR_NACIONAL,
-    AUTORIDADES.PRESIDENTE,
     AUTORIDADES.GESTOR_ESTADUAL,
     AUTORIDADES.GESTOR_LOCAL,
   );
@@ -306,6 +296,7 @@ export const podeAcessarAuditoria = (usuario: unknown) =>
   possuiAutoridade(usuario, AUTORIDADES.ADMINISTRADOR);
 
 export const rotaInicialPorPerfil = (usuario: unknown) => {
+  if (podeAcessarVisaoExecutiva(usuario)) return "/painel-executivo";
   if (podeAcessarPainelGerencial(usuario)) return "/painel";
   if (podeVisualizarFrequencia(usuario)) return "/frequencia";
   return "/perfil";

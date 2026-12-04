@@ -24,7 +24,10 @@ import org.springframework.security.web.authentication.session.NullAuthenticated
 import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWriter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
+import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
@@ -36,6 +39,8 @@ import java.util.List;
 @EnableWebSecurity
 @EnableMethodSecurity(securedEnabled = true, jsr250Enabled = true)
 public class ConfiguracaoSeguranca {
+
+    private static final RequestMatcher API = PathPatternRequestMatcher.withDefaults().matcher("/api/**");
 
     private final FiltroAutenticacaoJwt jwtFilter;
     private final FiltroLimitacaoRequisicoes rateLimitingFilter;
@@ -206,6 +211,24 @@ public class ConfiguracaoSeguranca {
                                 "/api/usuarios/meu-perfil"
                         ).authenticated()
 
+                        // Autorizações de conta própria continuam valendo para todos os
+                        // perfis. A Presidência tem apenas a visão agregada no domínio.
+                        .requestMatchers(HttpMethod.GET,
+                                "/api/autenticacao/sessao",
+                                "/api/perfil/2fa/status",
+                                "/api/perfil/avatar/*").authenticated()
+                        .requestMatchers(HttpMethod.HEAD, "/api/perfil/avatar/*").authenticated()
+                        .requestMatchers(HttpMethod.POST,
+                                "/api/autenticacao/renovar-sessao",
+                                "/api/perfil/2fa/configurar",
+                                "/api/perfil/2fa/ativar",
+                                "/api/perfil/alterar-senha",
+                                "/api/perfil/avatar").authenticated()
+                        .requestMatchers(HttpMethod.DELETE, "/api/perfil/2fa").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/painel-executivo")
+                        .hasAuthority(ConstantesDominio.PERFIL_PRESIDENTE)
+                        .requestMatchers(requisicao -> API.matches(requisicao) && sessaoDaPresidencia()).denyAll()
+
                         /*
                          * =====================================================
                          * PAINEL
@@ -217,7 +240,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL
                         )
@@ -233,7 +255,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL
                         )
@@ -260,7 +281,6 @@ public class ConfiguracaoSeguranca {
                         .hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL,
                                 ConstantesDominio.PERFIL_OPERACIONAL)
@@ -306,7 +326,6 @@ public class ConfiguracaoSeguranca {
                                 "/api/ocorrencias/**"
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL,
@@ -331,7 +350,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL
                         )
@@ -343,7 +361,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL,
                                 ConstantesDominio.PERFIL_OPERACIONAL
@@ -415,11 +432,6 @@ public class ConfiguracaoSeguranca {
                          * =====================================================
                          * CONTRATOS
                          * =====================================================
-                         *
-                         * PRESIDENTE:
-                         * - pode consultar todos os contratos;
-                         * - pode consultar qualquer estado;
-                        * - não recebe permissão para criar/editar/excluir.
                          */
 
                         .requestMatchers(
@@ -434,7 +446,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL,
                                 ConstantesDominio.PERFIL_OPERACIONAL
@@ -459,7 +470,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL,
                                 ConstantesDominio.PERFIL_OPERACIONAL
@@ -482,7 +492,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL,
                                 ConstantesDominio.PERFIL_OPERACIONAL
@@ -525,7 +534,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL,
                                 ConstantesDominio.PERFIL_OPERACIONAL
@@ -613,7 +621,6 @@ public class ConfiguracaoSeguranca {
                         ).hasAnyAuthority(
                                 ConstantesDominio.PERFIL_ADMINISTRADOR,
                                 ConstantesDominio.PERFIL_GESTOR_NACIONAL,
-                                ConstantesDominio.PERFIL_PRESIDENTE,
                                 ConstantesDominio.PERFIL_GESTOR_ESTADUAL,
                                 ConstantesDominio.PERFIL_GESTOR_LOCAL
                         )
@@ -658,6 +665,13 @@ public class ConfiguracaoSeguranca {
                 );
 
         return http.build();
+    }
+
+    private static boolean sessaoDaPresidencia() {
+        var autenticacao = SecurityContextHolder.getContext().getAuthentication();
+        return autenticacao != null && autenticacao.isAuthenticated()
+                && autenticacao.getAuthorities().stream()
+                    .anyMatch(a -> ConstantesDominio.PERFIL_PRESIDENTE.equals(a.getAuthority()));
     }
 
     @Bean

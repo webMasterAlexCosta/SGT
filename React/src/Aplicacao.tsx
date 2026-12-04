@@ -40,6 +40,7 @@ import {
   podeAcessarPermissoesExcepcionais,
   podeGerenciarAjustesFrequencia,
   podeAcessarPainelGerencial,
+  podeAcessarVisaoExecutiva,
   podeAcessarRelatorios,
   podeAcessarRelatoriosAdministrativos,
   podeEmitirRelatoriosAdministrativos,
@@ -85,6 +86,8 @@ const Painel = lazy(() =>
     default: m.Painel, 
   })),
 );
+
+const PaginaPainelExecutivo = lazy(() => import("./modules/painel/pages/PainelExecutivo/index.tsx"));
 
 const PaginaPerfil = lazy(() =>
   import("./modules/perfil/pages/PaginaPerfil/index.tsx").then((m) => ({
@@ -203,6 +206,7 @@ const LayoutAplicacao = () => {
   const permissoes = useMemo(() => ({
     manual: Boolean(perfilDoManual(user)),
     painel: podeAcessarPainelGerencial(user),
+    executivo: podeAcessarVisaoExecutiva(user),
     relatorios: podeAcessarRelatorios(user),
     relatoriosAdministrativos: podeAcessarRelatoriosAdministrativos(user),
     emitirRelatoriosAdministrativos: podeEmitirRelatoriosAdministrativos(user),
@@ -300,9 +304,11 @@ const LayoutAplicacao = () => {
   }, []);
 
   const lidarComNavegacao = useCallback((caminho: string) => {
-    navegar(caminho);
+    const rotaExecutiva = (rota: string) => rota === "/painel-executivo" || rota === "/relatorio-executivo";
+    const mesmosFiltros = permissoes.executivo && rotaExecutiva(caminho) && rotaExecutiva(localizacao.pathname);
+    navegar(mesmosFiltros ? caminho + localizacao.search : caminho);
     setMenuMobileAberto(false);
-  }, [navegar]);
+  }, [navegar, localizacao.pathname, localizacao.search, permissoes.executivo]);
 
   const lidarComRolagem = useCallback((evento: React.UIEvent<HTMLElement>) => {
     const topo = evento.target instanceof HTMLElement ? evento.target.scrollTop : 0;
@@ -348,7 +354,9 @@ const LayoutAplicacao = () => {
                 <Route path="/perfil" element={<PaginaPerfil />} />
                 <Route path={ROTA_MANUAL} element={permissoes.manual ? <PaginaManual usuario={user} /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
 
-                <Route path="/painel" element={permissoes.painel ? <Painel onNavigate={lidarComNavegacao} /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
+                <Route path="/painel-executivo" element={permissoes.executivo ? <PaginaPainelExecutivo visao="painel" /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
+                <Route path="/relatorio-executivo" element={permissoes.executivo ? <PaginaPainelExecutivo visao="relatorio" /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
+                <Route path="/painel" element={permissoes.executivo ? <Navigate to={rotaInicial} replace /> : permissoes.painel ? <Painel onNavigate={lidarComNavegacao} /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
                 <Route path="/frequencia" element={permissoes.frequencia ? <PaginaFrequencia /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
                 <Route path="/frequencia-ajustes" element={permissoes.ajustesFrequencia ? <PaginaAjustesFrequencia /> : <AcessoNegado rotaRetorno={rotaInicial} />} />
                 <Route path="/ocorrencias" element={permissoes.ocorrencias ? <PaginaOcorrencias /> : <AcessoNegado rotaRetorno={rotaInicial} />} />

@@ -100,7 +100,7 @@ const matriz: readonly MatrizManual[] = [
   { perfil: 'GESTOR_LOCAL', visiveis: ['Frequência diária', 'Painel gerencial', 'Pessoas e vínculos', 'Empresas contratadas', 'Pendências administrativas', 'Relatórios gerenciais', 'Usuários e acessos'], ausentes: ['Configurações do sistema', 'Logs de auditoria'] },
   { perfil: 'GESTOR_ESTADUAL', visiveis: ['Painel gerencial', 'Frequência diária', 'Pessoas e vínculos', 'Relatórios gerenciais', 'Permissões excepcionais'], ausentes: ['Empresas contratadas', 'Configurações do sistema', 'Logs de auditoria'] },
   { perfil: 'GESTOR_NACIONAL', visiveis: ['Painel gerencial', 'Frequência diária', 'Relatórios gerenciais', 'Usuários e acessos', 'Permissões excepcionais'], ausentes: ['Empresas contratadas', 'Configurações do sistema', 'Logs de auditoria'] },
-  { perfil: 'PRESIDENTE', visiveis: ['Painel gerencial', 'Pessoas e vínculos', 'Ocorrências', 'Emissões administrativas', 'Contratos e efetivo', 'Permissões excepcionais'], ausentes: ['Frequência diária', 'Exceções e adicionais', 'Relatórios gerenciais', 'Pendências administrativas', 'Usuários e acessos', 'Logs de auditoria'] },
+  { perfil: 'PRESIDENTE', visiveis: ['Painel Executivo', 'Relatório Consolidado'], ausentes: ['Painel gerencial', 'Pessoas e vínculos', 'Ocorrências', 'Emissões administrativas', 'Contratos e efetivo', 'Permissões excepcionais', 'Frequência diária', 'Relatórios gerenciais', 'Usuários e acessos', 'Logs de auditoria'] },
   { perfil: 'ADMINISTRADOR', visiveis: ['Painel gerencial', 'Frequência diária', 'Relatórios gerenciais', 'Configurações do sistema', 'Logs de auditoria', 'Usuários e acessos'], ausentes: ['Empresas contratadas'] },
 ];
 
@@ -161,10 +161,10 @@ it('o atalho do capítulo abre a rota real correspondente', async () => {
   expect(screen.queryByRole('navigation', { name: 'Sumário do manual' })).not.toBeInTheDocument();
 });
 
-it('Presidente recebe a prévia administrativa sem instruções de emissão formal', async () => {
+it('Presidência recebe o relatório agregado e não encontra a emissão formal', async () => {
   auth.user = usuario('PRESIDENTE');
-  abrir('/manual#emissoes-administrativas');
-  expect(await screen.findByRole('heading', { name: 'Consultar uma prévia' })).toBeInTheDocument();
+  abrir('/manual#relatorio-executivo');
+  expect(await screen.findByRole('heading', { name: 'Baixar o relatório consolidado' })).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Emitir uma versão formal' })).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole('searchbox', { name: 'Buscar no manual' }), { target: { value: 'emitir uma versao formal' } });
   expect(screen.getByText('Nenhum capítulo encontrado.')).toBeInTheDocument();
@@ -196,10 +196,10 @@ it.each(frequenciaPorPerfil)('documenta a frequência com a escrita real de $per
   for (const nome of ausente) expect(screen.queryByRole('heading', { name: nome })).not.toBeInTheDocument();
 });
 
-it('Presidente recebe a consulta de ocorrência por ID e não a busca geral nem a escrita', async () => {
+it('Presidência não tem acesso ao antigo capítulo de ocorrências', async () => {
   auth.user = usuario('PRESIDENTE');
   abrir('/manual#ocorrencias');
-  expect(await screen.findByRole('heading', { name: 'Consultar uma ocorrência por ID' })).toBeInTheDocument();
+  expect(await screen.findByText('Este capítulo não está disponível para seu perfil.')).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Buscar pelo colaborador' })).not.toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Registrar uma ocorrência' })).not.toBeInTheDocument();
 });
@@ -243,7 +243,7 @@ const tarefasPorPerfil: readonly CasoAtalhoPorPerfil[] = [
   { perfil: 'GESTOR_LOCAL', tarefa: 'Publicar um contrato', destino: 'contratos-efetivo/publicar', tituloDaSecao: 'Cadastrar e publicar um contrato' },
   { perfil: 'GESTOR_ESTADUAL', tarefa: 'Gerenciar gestores locais', destino: 'usuarios-acessos/gestores-locais', tituloDaSecao: 'Gerenciar gestores locais' },
   { perfil: 'GESTOR_NACIONAL', tarefa: 'Gerenciar gestores estaduais', destino: 'usuarios-acessos/gestores-estaduais', tituloDaSecao: 'Gerenciar gestores estaduais' },
-  { perfil: 'PRESIDENTE', tarefa: 'Comparar totais nacionais', destino: 'painel-gerencial/totais-nacionais', tituloDaSecao: 'Ler os totais nacionais' },
+  { perfil: 'PRESIDENTE', tarefa: 'Ler os totais nacionais', destino: 'painel-executivo/ler-indicadores', tituloDaSecao: 'Ler os totais nacionais' },
   { perfil: 'ADMINISTRADOR', tarefa: 'Conferir um parâmetro', destino: 'configuracoes-sistema/conferir-parametro', tituloDaSecao: 'Conferir um parâmetro administrativo' },
 ];
 
@@ -301,11 +301,11 @@ it('o índice do capítulo salta à tarefa autorizada e marca sua posição sem 
   expect(lateral.getByRole('link', { name: 'Frequência diária' })).toHaveAttribute('aria-current', 'location');
 });
 
-it('não resolve uma tarefa de escrita negocial por link direto de um perfil que só consulta', async () => {
+it('não resolve um tutorial legado de emissão administrativa para a Presidência', async () => {
   auth.user = usuario('PRESIDENTE');
   abrir('/manual#emissoes-administrativas/emitir-versao');
   await sumario();
-  expect(screen.getByText('Esta tarefa não está disponível para seu perfil.')).toBeInTheDocument();
+  expect(screen.getByText('Este capítulo não está disponível para seu perfil.')).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: 'Emitir uma versão formal' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'Emitir uma versão formal' })).not.toBeInTheDocument();
 });
@@ -414,7 +414,6 @@ const jornadasDidaticasPorPerfil: readonly CasoJornadaDidatica[] = [
   { perfil: 'GESTOR_LOCAL', capituloETarefa: 'contratos-efetivo/publicar', titulo: 'Publicar um rascunho de contrato' },
   { perfil: 'GESTOR_ESTADUAL', capituloETarefa: 'frequencia-diaria/grade-do-dia', titulo: 'Consultar a frequência da sua SE' },
   { perfil: 'GESTOR_NACIONAL', capituloETarefa: 'relatorios-gerenciais/frequencia-mensal', titulo: 'Gerar um relatório de frequência' },
-  { perfil: 'PRESIDENTE', capituloETarefa: 'emissoes-administrativas/consultar-previa', titulo: 'Gerar uma prévia nacional' },
   { perfil: 'ADMINISTRADOR', capituloETarefa: 'configuracoes-sistema/conferir-parametro', titulo: 'Conferir os parâmetros do SGT' },
   { perfil: 'OPERACIONAL', capituloETarefa: 'frequencia-diaria/solicitar-revisao', titulo: 'Pedir revisão de uma frequência' },
   { perfil: 'GESTOR_LOCAL', capituloETarefa: 'frequencia-diaria/decidir-revisao', titulo: 'Decidir uma revisão de frequência' },
@@ -434,12 +433,12 @@ it.each(jornadasDidaticasPorPerfil)('$perfil tem uma jornada própria e um rotei
   expect(roteiro.queryAllByRole('img')).toHaveLength(0);
 });
 
-it('respeita o perfil mesmo se o catálogo de mídia devolver outra jornada', async () => {
+it('não reaproveita vídeos de outra rotina nem ensina a antiga prévia à Presidência', async () => {
   auth.user = usuario('PRESIDENTE');
   simularCatalogoDeMidias([publicacaoOperacional]);
-  abrir('/manual#emissoes-administrativas/consultar-previa');
-  await screen.findByRole('region', { name: 'Gerar uma prévia nacional' });
-  expect(screen.queryByRole('navigation', { name: 'Jornadas guiadas' })?.textContent).not.toContain('Registrar uma presença');
+  abrir('/manual#painel-executivo/selecionar-recorte');
+  await screen.findByRole('heading', { name: 'Escolher a competência e o corte', level: 3 });
+  expect(screen.queryByRole('navigation', { name: 'Jornadas guiadas' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Assistir ao vídeo' })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Ampliar captura/ })).not.toBeInTheDocument();
 });

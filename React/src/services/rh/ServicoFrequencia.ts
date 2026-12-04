@@ -90,7 +90,7 @@ export const ServicoFrequencia = {
   gerarRelatorioConsolidadoCompleto: async (params: QueryParams, options: RequestOptions = {}) => requisitar<DTO.RelatorioFrequenciaConsolidadoDTO>({ method: 'GET', url: '/relatorios/frequencia-consolidada', params, ...options }),
   gerarRelatorioConsolidado: (params: QueryParams, options: RequestOptions = {}) => consultarRelatorioPaginado<DTO.RelatorioFrequenciaConsolidadoDTOLinha, DTO.RelatorioFrequenciaPaginaDTO>('/relatorios/frequencia-consolidada/paginada', params, options, true),
   gerarRelatorioAbsenteismoCompleto: async (params: QueryParams, options: RequestOptions = {}) => requisitar<Array<DTO.RelatorioAbsenteismoDTO>>({ method: 'GET', url: '/relatorios/absenteismo', params, ...options }),
-  gerarRelatorioAbsenteismo: (params: QueryParams, options: RequestOptions = {}) => consultarRelatorioPaginado<DTO.RelatorioAbsenteismoDTO, DTO.RelatorioAbsenteismoPaginaDTO>('/relatorios/absenteismo/paginado', params, options),
+  gerarRelatorioAbsenteismo: (params: QueryParams, options: RequestOptions = {}) => consultarRelatorioPaginado<DTO.RelatorioAbsenteismoDTO, DTO.RelatorioAbsenteismoPaginaDTO>('/relatorios/absenteismo/paginado', params, options, true),
   // O resumo nacional percorre a base completa no servidor. Não aplica o timeout
   // HTTP global de 15s; a tela permanece responsiva porque a Promise é tratada
   // em segundo plano e a tabela paginada já foi entregue.

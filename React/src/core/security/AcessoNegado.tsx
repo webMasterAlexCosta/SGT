@@ -3,7 +3,7 @@ import { ShieldX } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import estilos from "./AcessoNegado.module.css";
 
-export const AcessoNegado = ({ rotaRetorno = "/perfil" }: { rotaRetorno?: "/painel" | "/frequencia" | "/perfil" }) => {
+export const AcessoNegado = ({ rotaRetorno = "/perfil" }: { rotaRetorno?: "/painel" | "/painel-executivo" | "/frequencia" | "/perfil" }) => {
   const navegar = useNavigate();
   return (
     <section className={estilos.container} role="alert" aria-live="polite">

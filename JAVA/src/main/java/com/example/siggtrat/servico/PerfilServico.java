@@ -3,6 +3,7 @@ package com.example.siggtrat.servico;
 import com.example.siggtrat.configuracao.propriedades.PropriedadesArmazenamentoArquivo;
 import com.example.siggtrat.configuracao.propriedades.PropriedadesAutenticacao;
 import com.example.siggtrat.dto.*;
+import com.example.siggtrat.constante.ConstantesDominio;
 import com.example.siggtrat.configuracao.propriedades.PropriedadesSegundoFator;
 import com.example.siggtrat.entidade.UsuarioAplicacao;
 import com.example.siggtrat.repositorio.UsuarioAplicacaoRepositorio;
@@ -226,6 +227,14 @@ public class PerfilServico implements com.example.siggtrat.diagnostico.Diagnosti
             Path raizUpload = Paths.get(uploadDir).toAbsolutePath().normalize();
             Path filePath = raizUpload.resolve(nomeArquivo).normalize();
             if (!filePath.startsWith(raizUpload)) return ResponseEntity.notFound().build();
+            Authentication autenticacao = SecurityContextHolder.getContext().getAuthentication();
+            if (autenticacao != null && autenticacao.getAuthorities().stream()
+                    .anyMatch(a -> ConstantesDominio.PERFIL_PRESIDENTE.equals(a.getAuthority()))) {
+                UsuarioAplicacao titular = obterUsuarioAutenticado();
+                if (titular == null || !("/api/perfil/avatar/" + nomeArquivo).equals(titular.getFotoUrl())) {
+                    return ResponseEntity.notFound().build();
+                }
+            }
             Resource resource = new UrlResource(filePath.toUri());
             if (resource.exists()) {
                 return ResponseEntity.ok()

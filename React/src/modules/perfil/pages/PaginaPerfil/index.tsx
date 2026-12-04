@@ -30,7 +30,7 @@ import { Botao, Cartao, CampoEntrada, JanelaModal } from "../../../../core/ui/En
 import { ModalSegurancaSegundoFator } from "../../components/ModalSegurancaSegundoFator";
 import { notificar } from "../../../../core/events";
 import { CONFIG } from "../../../../core/config";
-import { rotuloPerfil } from "../../../../core/security/roles";
+import { ePresidente, rotuloPerfil } from "../../../../core/security/roles";
 import { carregarImagemParaRecorte } from "./imagemParaRecorte";
 import estilos from "./index.module.css";
 
@@ -92,7 +92,7 @@ export const PaginaPerfil = () => {
   const referenciaArquivoInput = useRef<HTMLElementTagNameMap['input'] | null>(null);
   const chaveCacheFotoPerfil = `${CONFIG.APP_NAME.toLowerCase()}_foto_url`;
   const [fotoLocal, setFotoLocal] = useState(
-    localStorage.getItem(chaveCacheFotoPerfil) || user?.fotoUrl,
+    ePresidente(user) ? user?.fotoUrl : localStorage.getItem(chaveCacheFotoPerfil) || user?.fotoUrl,
   );
   const [modalVisualizarFotoAberto, setModalVisualizarFotoAberto] =
     useState(false);

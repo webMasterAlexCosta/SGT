@@ -1,5 +1,4 @@
 import type * as DTO from '../../contracts/java';
-import type { Page } from '../../contracts/shared';
 import type { RequestOptions, QueryParams } from '../../core/http/types';
 import { CONFIG } from "../../core/config.ts";
 import { extrairLista } from "../../core/http.ts";
@@ -16,6 +15,8 @@ export const INDICADORES_ABSENTEISMO_VAZIOS = Object.freeze({
   diasTrabalhaveis: 0,
   alertasDisrupcao: 0,
   maioresTaxas: [],
+  periodo: null,
+  cobertura: null,
 });
 
 export function validarFiltrosAbsenteismo({ mes, ano, contratoId, referencia = new Date() }: { mes?: string | number; ano?: string | number; contratoId?: string | number; referencia?: Date } = {}) {
@@ -115,6 +116,7 @@ export const ServicoAbsenteismo = {
       // apenas normaliza os campos para apresentacao; nao recalcula indicadores
       // a partir da pagina parcial.
       dados: extrairLista(pagina?.registros).map(normalizarItemAbsenteismo),
+      periodo: pagina?.periodo ?? null,
       revisao: normalizarAvisoRevisaoRelatorio(pagina?.revisao),
       paginacao: {
         pagina: Number(pagina?.pagina || 0),
@@ -130,6 +132,8 @@ export const ServicoAbsenteismo = {
   gerarResumo: async (params: QueryParams, options: RequestOptions = {}) => {
     const resumo = await ServicoFrequencia.gerarResumoAbsenteismo(params, options);
     return {
+      periodo: resumo?.periodo ?? null,
+      cobertura: resumo?.cobertura ?? null,
       faltas: Number(resumo?.faltas || 0),
       atestados: Number(resumo?.atestados || 0),
       dsr: Number(resumo?.dsrPerdido || 0),
