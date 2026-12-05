@@ -3,6 +3,7 @@ package com.example.siggtrat.servico;
 import com.example.siggtrat.dto.ExportacaoRelatorioStatusDTO;
 import com.example.siggtrat.dto.PeriodoAbsenteismoDTO;
 import com.example.siggtrat.utilitario.RelogioSistema;
+import com.example.siggtrat.dto.PeriodoFrequenciaDTO;
 import java.time.Clock;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -66,14 +67,15 @@ public class RelatorioExportacaoAssincronaServico implements com.example.siggtra
     }
 
     public ExportacaoRelatorioStatusDTO solicitarFrequencia(
-            LocalDate inicio, LocalDate fim, Collection<Long> contratoIds, Long lotacaoId, Long jornadaId,
+            PeriodoFrequenciaDTO periodo, Collection<Long> contratoIds, Long lotacaoId, Long jornadaId,
             String formato, Long totalEstimado
     ) {
+        LocalDate inicio = periodo.inicio(), fim = periodo.fim();
         String tipo = validarFormato(formato);
-        var contexto = exportacaoServico.criarContextoFrequencia(contratoIds, lotacaoId, jornadaId);
+        var contexto = exportacaoServico.criarContextoFrequencia(contratoIds, lotacaoId, jornadaId).comPeriodo(periodo);
         String nome = exportacaoServico.nomeArquivoFrequencia(contexto, tipo);
         return iniciar(
-                "Frequência mensal", tipo, nome, totalEstimado,
+                "Frequência consolidada", tipo, nome, totalEstimado,
                 progresso -> "PDF".equals(tipo)
                         ? exportacaoServico.prepararFrequenciaPdf(
                                 inicio, fim, contratoIds, lotacaoId, jornadaId, contexto, progresso)

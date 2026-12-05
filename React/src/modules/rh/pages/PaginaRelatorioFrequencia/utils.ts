@@ -9,7 +9,9 @@ export const itensLegenda = [
   { sigla: "D", desc: "Descanso (Folga/DSR)", bg: "FFF1F5F9", text: "FF475569", rgbBg: [241, 245, 249], textPdf: [71, 85, 105], border: [203, 213, 225] },
   { sigla: "SUSP", desc: "Suspensão", bg: "FFFFE4E6", text: "FF9F1239", rgbBg: [255, 228, 230], textPdf: [159, 18, 57], border: [253, 164, 175] },
   { sigla: "ADV", desc: "Advertência", bg: "FFFEF3C7", text: "FF92400E", rgbBg: [254, 243, 199], textPdf: [146, 64, 14], border: [252, 211, 77] },
-  { sigla: "FR", desc: "Folga Remunerada", bg: "FFE0F2FE", text: "FF0369A1", rgbBg: [224, 242, 254], textPdf: [3, 105, 161], border: [125, 211, 252] }
+  { sigla: "FR", desc: "Folga Remunerada", bg: "FFE0F2FE", text: "FF0369A1", rgbBg: [224, 242, 254], textPdf: [3, 105, 161], border: [125, 211, 252] },
+  { sigla: "SL", desc: "Pendente de lançamento", bg: "FFFEF3C7", text: "FF92400E", rgbBg: [254, 243, 199], textPdf: [146, 64, 14], border: [252, 211, 77] },
+  { sigla: "NA", desc: "Sem alocação na data", bg: "FFF1F5F9", text: "FF475569", rgbBg: [241, 245, 249], textPdf: [71, 85, 105], border: [203, 213, 225] },
 ];
 
 export const adicionarDias = (dataStr: string, dias: number) => {

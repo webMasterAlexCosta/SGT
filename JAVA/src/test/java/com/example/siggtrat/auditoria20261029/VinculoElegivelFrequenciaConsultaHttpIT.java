@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Test;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -110,6 +111,78 @@ class VinculoElegivelFrequenciaConsultaHttpIT extends ContratosHttpBase {
                 .setParameter("v",c.vinculoA.getId()).getSingleResult());
         assertEquals(0L,em.createQuery("select count(e) from EventoVinculoContratual e where e.vinculo.id=:v",Long.class)
                 .setParameter("v",c.vinculoA.getId()).getSingleResult());
+    }
+
+    @Test
+    void gradeESelecaoPesquisamNomeComprovadoNaDataComLacunaExplicita() throws Exception {
+        Cenario c = criarCenario();
+        conceder(c, c.contratoA.getId(), "INCORPORACAO_PROVA_HISTORICA");
+        String primeiro = "Nome anterior 73";
+        String seguinte = "Nome posterior 18";
+        registrarNome(c, DATA, primeiro);
+        registrarNome(c, DATA.plusDays(1), seguinte);
+        var fato = frequencia(c, false, DATA.plusDays(3), "FALTA");
+        fato.setEmpregadoSnapshotNome("Nome fotografado no fato");
+        em.flush();
+
+        for (var leitor : List.of(c.operacionalA, c.localA, c.estadualA)) {
+            for (boolean grade : List.of(true, false)) {
+                String campo = grade ? "nome" : "pessoaNome";
+                long id = grade ? c.empregadoA.getId() : c.vinculoA.getId();
+                for (var dia : List.of(DATA, DATA.plusDays(1), DATA.plusDays(3))) {
+                    String nome = dia.equals(DATA) ? primeiro : dia.equals(DATA.plusDays(1))
+                            ? seguinte : "Nome fotografado no fato";
+                    var pagina = selecaoNominal(c, leitor, dia, grade, nome);
+                    assertEquals(1, pagina.path("totalElements").asLong());
+                    assertEquals(List.of(id), ids(pagina));
+                    var linha = pagina.path("content").get(0);
+                    assertEquals(nome, linha.path(campo).textValue());
+                    var vinculo = linha.path(grade ? "vinculoContratualId" : "id");
+                    if (grade && leitor == c.estadualA) {
+                        assertTrue(vinculo.isNull(), "O perfil estadual consulta a grade sem identidade de lançamento");
+                    } else {
+                        assertEquals(c.vinculoA.getId().longValue(), vinculo.asLong());
+                    }
+                    assertEquals(0, selecaoNominal(c, leitor, dia, grade, c.pessoaA.getNome()).path("totalElements").asLong());
+                }
+                assertEquals(0, selecaoNominal(c, leitor, DATA.plusDays(1), grade, primeiro).path("totalElements").asLong());
+                var lacuna = selecaoNominal(c, leitor, DATA.plusDays(2), grade, null);
+                assertEquals(List.of(id), ids(lacuna));
+                assertTrue(lacuna.path("content").get(0).path(campo).isNull());
+                assertEquals(0, selecaoNominal(c, leitor, DATA.plusDays(2), grade, seguinte).path("totalElements").asLong());
+                assertEquals(0, selecaoNominal(c, leitor, DATA.plusDays(4), grade, "Nome fotografado no fato")
+                        .path("totalElements").asLong());
+            }
+        }
+        assertEquals("Nome fotografado no fato", em.find(Frequencia.class, fato.getId()).getEmpregadoSnapshotNome());
+        executar(c.operacionalB, get("/api/empregados/filtrados-frequencia")
+                .param("dataRef", DATA.toString()).param("lotacaoId", c.lotacaoA.getId().toString())
+                .param("turnoId", c.jornadaA.getId().toString()).param("searchTerm", primeiro), 403,
+                "Fonte nominal nunca amplia a lotação autorizada");
+    }
+
+    private void registrarNome(Cenario c, LocalDate data, String nome) throws Exception {
+        String rota = "/api/pessoas/" + c.pessoaA.getId() + "/provas-nome";
+        var chave = UUID.randomUUID().toString();
+        var req = mapa("vinculoId", c.vinculoA.getId(), "nomeComprovado", nome,
+                "dataInicioEfetiva", data, "dataFimEfetiva", data, "referenciaSei", "SEI-TESTE-" + chave,
+                "motivo", "Recorte nominal de um dia com fonte sintética comprovada", "autorizacao", "ATO-TESTE",
+                "chaveIdempotencia", chave, "versaoPessoaEsperada", c.pessoaA.getVersion(),
+                "versaoVinculoEsperada", c.vinculoA.getVersion());
+        var previa = enviar(c.localA, rota + "/previa", req, 200, "Prévia da prova nominal pontual");
+        req.put("tokenPrevia", previa.path("tokenPrevia").asText());
+        req.put("confirmarImpacto", true);
+        enviar(c.localA, rota, req, 201, "Registrar prova sem regravar o cadastro");
+    }
+
+    private JsonNode selecaoNominal(Cenario c, UsuarioAplicacao leitor, LocalDate data,
+            boolean grade, String busca) throws Exception {
+        var req = get(grade ? "/api/empregados/filtrados-frequencia" : ROTA)
+                .param("dataRef", data.toString()).param("contratoId", c.contratoA.getId().toString())
+                .param("lotacaoId", c.lotacaoA.getId().toString())
+                .param(grade ? "turnoId" : "jornadaId", c.jornadaA.getId().toString()).param("size", "1");
+        if (busca != null) req.param(grade ? "searchTerm" : "busca", busca);
+        return dados(executar(leitor, req, 200, "Nome e contagem da seleção no recorte"));
     }
 
     private JsonNode selecionar(Cenario c, LocalDate data, int pagina) throws Exception {

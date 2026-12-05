@@ -11,7 +11,7 @@ export const INDICADORES_ABSENTEISMO_VAZIOS = Object.freeze({
   atestados: 0,
   dsr: 0,
   totalPessoas: 0,
-  taxaGeral: 0,
+  taxaGeral: null,
   diasTrabalhaveis: 0,
   alertasDisrupcao: 0,
   maioresTaxas: [],
@@ -30,12 +30,15 @@ export function validarFiltrosAbsenteismo({ mes, ano, contratoId, referencia = n
   return { valido: true, codigo: null, mensagem: null };
 }
 
+export const taxaAbsenteismoComBase = (diasTrabalhaveis: number, taxa: number | null | undefined) =>
+  diasTrabalhaveis > 0 && typeof taxa === "number" && Number.isFinite(taxa) ? taxa : null;
+
 const normalizarItemAbsenteismo = (item: Partial<DTO.RelatorioAbsenteismoDTO> & { id?: number | null; dsr?: number | null } = {}) => {
   const faltas = Number(item?.faltas || 0);
   const atestados = Number(item?.atestados || 0);
   const dsr = Number(item?.dsrPerdido ?? item?.dsr ?? 0);
   const diasTrabalhaveis = Number(item?.diasTrabalhaveis || 0);
-  const taxaIndividual = Number(item?.taxaIndividual || 0);
+  const taxaIndividual = taxaAbsenteismoComBase(diasTrabalhaveis, item?.taxaIndividual);
   const disrupcao = Number(item?.disrupcao || 0);
 
   return {
@@ -75,13 +78,14 @@ export function consolidarAbsenteismo(resultados: Partial<DTO.RelatorioAbsenteis
     if (normalizado.disrupcao >= limiteDisrupcao) alertasDisrupcao += 1;
     return normalizado;
   }).sort((a, b) => {
-    if (b.taxaIndividual !== a.taxaIndividual) return b.taxaIndividual - a.taxaIndividual;
+    const porTaxa = (b.taxaIndividual ?? -1) - (a.taxaIndividual ?? -1);
+    if (porTaxa !== 0) return porTaxa;
     return String(a.nome || "").localeCompare(String(b.nome || ""), "pt-BR");
   });
 
   const taxaGeral = totalDiasTrabalhaveis > 0
     ? Number((((somaFaltas + somaAtestados) / totalDiasTrabalhaveis) * 100).toFixed(2))
-    : 0;
+    : null;
 
   return {
     dados,
@@ -131,6 +135,8 @@ export const ServicoAbsenteismo = {
 
   gerarResumo: async (params: QueryParams, options: RequestOptions = {}) => {
     const resumo = await ServicoFrequencia.gerarResumoAbsenteismo(params, options);
+    const diasTrabalhaveis = Number(resumo?.diasTrabalhaveis ?? 0);
+    const taxaGeral = taxaAbsenteismoComBase(diasTrabalhaveis, resumo?.taxaGeral);
     return {
       periodo: resumo?.periodo ?? null,
       cobertura: resumo?.cobertura ?? null,
@@ -138,8 +144,8 @@ export const ServicoAbsenteismo = {
       atestados: Number(resumo?.atestados || 0),
       dsr: Number(resumo?.dsrPerdido || 0),
       totalPessoas: Number(resumo?.totalColaboradores || 0),
-      taxaGeral: Number(resumo?.taxaGeral || 0),
-      diasTrabalhaveis: Number(resumo?.diasTrabalhaveis || 0),
+      taxaGeral,
+      diasTrabalhaveis,
       alertasDisrupcao: Number(resumo?.alertasDisrupcao || 0),
       maioresTaxas: extrairLista(resumo?.maioresTaxas).map(normalizarItemAbsenteismo),
       revisao: normalizarAvisoRevisaoRelatorio(resumo?.revisao),

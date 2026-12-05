@@ -1,7 +1,7 @@
 {
   "name": "sig-gtrat-front",
   "private": true,
-  "version": "1.4.6",
+  "version": "1.4.17",
   "type": "module",
   "packageManager": "npm@12.2.2",
   "engines": {

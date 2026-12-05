@@ -1,16 +1,27 @@
 package com.example.siggtrat.controlador;
 
 import com.example.siggtrat.dominio.relatorio.EstadoEmissaoRelatorio;
+import com.example.siggtrat.dominio.relatorio.FormatoEmissaoRelatorio;
 import com.example.siggtrat.dominio.relatorio.TipoRelatorioAdministrativo;
 import com.example.siggtrat.dto.*;
 import com.example.siggtrat.servico.RelatorioAdministrativoServico;
+import com.example.siggtrat.servico.RelatorioExportacaoServico;
+import com.example.siggtrat.servico.ArmazenamentoTemporarioRelatorioServico;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
+
+import java.io.IOException;
+import java.nio.file.Files;
 import java.time.Instant;
 import java.time.LocalDate;
 
@@ -28,8 +39,14 @@ public class RelatorioAdministrativoControlador implements com.example.siggtrat.
 
     private final RelatorioAdministrativoServico servico;
 
-    public RelatorioAdministrativoControlador(RelatorioAdministrativoServico servico) {
+    private final RelatorioExportacaoServico exportacao;
+    private final ArmazenamentoTemporarioRelatorioServico armazenamento;
+
+    public RelatorioAdministrativoControlador(RelatorioAdministrativoServico servico,
+            RelatorioExportacaoServico exportacao, ArmazenamentoTemporarioRelatorioServico armazenamento) {
         this.servico = servico;
+        this.exportacao = exportacao;
+        this.armazenamento = armazenamento;
     }
 
     /** Visão atual, ainda não formalizada, já marcada com a situação de revisão. */
@@ -49,6 +66,23 @@ public class RelatorioAdministrativoControlador implements com.example.siggtrat.
     @GetMapping("/emissoes/{id}")
     public ResponseEntity<RelatorioAdministrativoDTO> obter(@PathVariable Long id) {
         return ResponseEntity.ok(servico.obter(id));
+    }
+
+    @GetMapping("/emissoes/{id}/arquivo")
+    public ResponseEntity<StreamingResponseBody> arquivo(@PathVariable Long id) throws IOException {
+        var documento = servico.obterDocumento(id);
+        var meta = documento.metadados();
+        boolean pdf = meta.formato() == FormatoEmissaoRelatorio.PDF;
+        var tipo = pdf ? MediaType.APPLICATION_PDF
+                : MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        var nome = "Emissao_" + id + "_v" + meta.versao() + (pdf ? ".pdf" : ".xlsx");
+        var arquivo = exportacao.prepararArquivoFormal(documento);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore().cachePrivate())
+                .contentType(tipo)
+                .contentLength(Files.size(arquivo))
+                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment().filename(nome).build().toString())
+                .header("X-Content-Type-Options", "nosniff")
+                .body(saida -> armazenamento.transferirEExcluir(arquivo, saida));
     }
 
     /** Recupera exatamente o que estava formalmente conhecido até o instante informado. */

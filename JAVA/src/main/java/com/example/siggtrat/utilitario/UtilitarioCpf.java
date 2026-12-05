@@ -9,6 +9,11 @@ public final class UtilitarioCpf {
         return value.replaceAll("\\D", "");
     }
 
+    /** Converte somente consultas em formato numérico, inclusive CPF parcial ou pontuado. */
+    public static String digitosParaBusca(String termo) {
+        return termo != null && termo.matches("[0-9][0-9.\\s-]*") ? somenteDigitos(termo) : null;
+    }
+
     public static boolean ehValido(String cpf) {
         if (cpf == null) return false;
         String d = somenteDigitos(cpf);

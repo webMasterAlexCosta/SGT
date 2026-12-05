@@ -574,6 +574,15 @@ public class MotorTemporalContratoServico implements com.example.siggtrat.diagno
         return fotografiaOriginalConhecida(contrato, conhecimento, entradas);
     }
 
+    /** A fotografia da publicação pode descrever um contrato futuro no motor geral. */
+    VersaoContratoNegocialDTO versaoComprovadaNoDia(Contrato contrato, LocalDate data, Instant conhecido,
+            LeituraHistoricaContratos leitura) {
+        var posicao = reconstruirPosicao(contrato, data, conhecido, leitura);
+        var foto = posicao.versaoContratual();
+        return posicao.situacaoTemporal() == SituacaoTemporalContrato.VIGENTE && foto != null
+                && foto.dataEfetiva() != null && !foto.dataEfetiva().isAfter(data) ? foto : null;
+    }
+
     public PosicaoTemporalContratoDTO reconstruirPosicao(
             Contrato contrato,
             LocalDate dataReferencia,

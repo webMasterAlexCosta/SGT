@@ -44,6 +44,8 @@ public class EmissaoRelatorioAdministrativo {
     private LocalDate inicio;
     @Column(nullable = false, updatable = false)
     private LocalDate fim;
+    @Column(name = "data_corte", updatable = false)
+    private LocalDate dataCorte;
     @Column(name = "gerado_em", nullable = false, updatable = false)
     @org.hibernate.annotations.FractionalSeconds(6)
     private Instant geradoEm = com.example.siggtrat.utilitario.PrecisaoTemporal.agoraMicros();
@@ -120,6 +122,9 @@ public class EmissaoRelatorioAdministrativo {
                 || hashIntencao == null || hashIntencao.length() != 64) {
             throw new IllegalStateException("Emissão administrativa de relatório incompleta.");
         }
+        if (dataCorte != null && (dataCorte.isBefore(inicio) || dataCorte.isAfter(fim))) {
+            throw new IllegalStateException("O corte deve pertencer ao período solicitado da emissão.");
+        }
         if (estado == EstadoEmissaoRelatorio.VIGENTE) {
             superadaEm = null;
             causaSuperacao = null;
@@ -146,6 +151,8 @@ public class EmissaoRelatorioAdministrativo {
     public void setInicio(LocalDate v) { inicio = v; }
     public LocalDate getFim() { return fim; }
     public void setFim(LocalDate v) { fim = v; }
+    public LocalDate getDataCorte() { return dataCorte; }
+    public void setDataCorte(LocalDate v) { dataCorte = v; }
     public Instant getGeradoEm() { return geradoEm; }
     public void setGeradoEm(Instant v) { this.geradoEm = com.example.siggtrat.utilitario.PrecisaoTemporal.instantePersistivelMicros(v); }
     public Instant getFonteConhecidaAte() { return fonteConhecidaAte; }

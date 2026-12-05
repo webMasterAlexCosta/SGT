@@ -344,7 +344,8 @@ public abstract class AuditoriaHttpSuporte {
     }
 
     protected Cenario criarCenarioPersistido() { return emTransacao(this::criarCenario); }
-    protected Cenario criarCenario() {
+    protected Cenario criarCenario() { return criarCenario(null); }
+    protected Cenario criarCenario(DayOfWeek diaExtraDaJornadaA) {
         synchronized (SEQUENCIA) {
             if (!sequenciaInicializada) {
                 int maior = em.createQuery("select u.matricula from UsuarioAplicacao u", String.class).getResultStream()
@@ -358,7 +359,8 @@ public abstract class AuditoriaHttpSuporte {
         f.seA = new SuperintendenciaEstadual("Estado A " + sufixo, ufSinteticaLivre()); em.persist(f.seA);
         f.seB = new SuperintendenciaEstadual("Estado B " + sufixo, ufSinteticaLivre()); em.persist(f.seB);
         f.gestaoA = gestao("Gestão A " + sufixo, f.seA); f.gestaoB = gestao("Gestão B " + sufixo, f.seB);
-        f.jornadaA = jornada(f.gestaoA); f.jornadaB = jornada(f.gestaoB);
+        f.jornadaA = jornada(f.gestaoA, diaExtraDaJornadaA);
+        f.jornadaB = jornada(f.gestaoB, null);
         f.lotacaoA = lotacao(f.gestaoA, f.jornadaA); f.lotacaoB = lotacao(f.gestaoB, f.jornadaB);
         f.cargoA = cargo(f.gestaoA); f.cargoB = cargo(f.gestaoB);
         f.tipoA = tipo(f.gestaoA); f.tipoB = tipo(f.gestaoB);
@@ -419,12 +421,18 @@ public abstract class AuditoriaHttpSuporte {
     protected GestaoLocal gestao(String nome, SuperintendenciaEstadual se) {
         GestaoLocal g = new GestaoLocal(); g.setNome(nome); g.setCodigo("AUD-" + SEQUENCIA.incrementAndGet()); g.setSuperintendencia(se); em.persist(g); return g;
     }
-    protected Jornada jornada(GestaoLocal g) {
+    protected Jornada jornada(GestaoLocal g) { return jornada(g, null); }
+
+    private Jornada jornada(GestaoLocal g, DayOfWeek diaExtra) {
         Jornada j = new Jornada(); j.setDescricao("Turno 8h " + g.getNome()); j.setGestaoLocal(g);
         for (DayOfWeek dia : DayOfWeek.values()) {
             JornadaDiaSemana d = new JornadaDiaSemana(); d.setJornada(j); d.setDiaSemana(dia);
-            d.setDiaTrabalho(dia.getValue() <= 5);
-            if (dia.getValue() <= 5) { d.setEntrada1("08:00"); d.setSaida1("12:00"); d.setEntrada2("13:00"); d.setSaida2("17:00"); }
+            boolean trabalha = dia.getValue() <= 5 || dia == diaExtra;
+            d.setDiaTrabalho(trabalha);
+            if (trabalha) {
+                d.setEntrada1("08:00"); d.setSaida1("12:00");
+                d.setEntrada2("13:00"); d.setSaida2("17:00");
+            }
             j.getDias().add(d);
         }
         em.persist(j); return j;
@@ -439,14 +447,17 @@ public abstract class AuditoriaHttpSuporte {
         t.setCriadoEm(Instant.parse("2025-01-01T00:00:00Z")); em.persist(t); return t;
     }
     protected Contrato contrato(GestaoLocal g, TipoContratacao tipo, String numero) {
+        return contrato(g, tipo, numero, 2026, "Contrato de auditoria " + numero);
+    }
+    protected Contrato contrato(GestaoLocal g, TipoContratacao tipo, String numero, int exercicio, String descricao) {
         Contrato c = new Contrato(); c.setGestaoLocal(g); c.setTipoContratacao(tipo); c.setTipo(tipo.getDescricao());
-        c.setNumeroContrato(numero); c.setAnoContrato(2026); c.setDescricao("Contrato de auditoria " + numero);
+        c.setNumeroContrato(numero); c.setAnoContrato(exercicio); c.setDescricao(descricao);
         c.setCnpjEmpresa("11222333000181"); c.setRazaoSocialEmpresa("Empresa Sintética"); c.setNomeFantasiaEmpresa("Sintética");
         c.setDataInicio(INICIO); c.setDataFim(FIM); c.setEfetivoPrevisto(5); c.setEfetivoOriginalPublicado(5);
         c.setEstadoNegocial(EstadoNegocialContrato.PUBLICADO); c.setPublicadoEm(Instant.parse("2026-01-01T03:00:00Z"));
         c.setReferenciaSeiPublicacao("SEI-AUDITORIA"); em.persist(c);
         VersaoContratoNegocial v = new VersaoContratoNegocial(); v.setContrato(c); v.setNumeroVersao(1); v.setDataEfetiva(INICIO);
-        v.setNumeroContrato(numero); v.setAnoContrato(2026); v.setDescricao(c.getDescricao()); v.setDataInicio(INICIO); v.setDataFim(FIM);
+        v.setNumeroContrato(c.getNumeroContrato()); v.setAnoContrato(exercicio); v.setDescricao(c.getDescricao()); v.setDataInicio(INICIO); v.setDataFim(FIM);
         v.setGestaoLocalId(g.getId()); v.setGestaoLocalNome(g.getNome()); v.setEfetivoPrevisto(5);
         v.setCnpjEmpresa(c.getCnpjEmpresa()); v.setRazaoSocialEmpresa(c.getRazaoSocialEmpresa()); v.setNomeFantasiaEmpresa(c.getNomeFantasiaEmpresa());
         v.setTipoContratacaoId(tipo.getId()); v.setTipoContratacaoDescricao(tipo.getDescricao());

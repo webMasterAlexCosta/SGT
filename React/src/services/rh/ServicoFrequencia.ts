@@ -1,4 +1,5 @@
 import type * as Input from '../../contracts/java-requests';
+import type { AcompanhamentoFrequenciaPosto, PeriodoFrequenciaPosto } from '../../contracts/frequencia';
 import { exigirIdentificadorRota, type ResourceIdentifierInput } from '../../core/http/identificadores';
 import type * as DTO from '../../contracts/java';
 import type { Page } from '../../contracts/shared';
@@ -49,6 +50,10 @@ const consultarRelatorioPaginado = async <T extends { empregadoId?: number | nul
 };
 
 export const ServicoFrequencia = {
+  acompanharPosto: (params: { granularidade: PeriodoFrequenciaPosto; referencia: string; lotacaoId: string; jornadaId: string },
+    options: RequestOptions = {}) => requisitar<AcompanhamentoFrequenciaPosto>({
+    method: 'GET', url: '/frequencias/acompanhamento-posto', params, timeout: 90000, ...options,
+  }),
   consultarRevisao: async (id: ResourceIdentifierInput, options: RequestOptions = {}) => {
     id = exigirIdentificadorRota(id);
     return requisitar<import('../../contracts/revisao-frequencia').RevisaoFrequencia>({ method:'GET', url:`/frequencias/${id}/revisao`, ...options });

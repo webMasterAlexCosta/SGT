@@ -535,6 +535,7 @@ export interface RequestContratoFornecedorDTO {
 export interface RequestContratoOpcaoDTO {
   id?: number | null;
   numeroContrato?: string | null;
+  anoContrato?: number | null;
   descricao?: string | null;
   ativo?: boolean | null;
   quantidadeColaboradores?: number | null;
@@ -1322,6 +1323,12 @@ export interface RequestMetadadosEmissaoRelatorioDTO {
   causaSuperacao?: DTO.CausaSuperacaoRelatorio | null;
   motivoSuperacao?: string | null;
   fonteConhecidaAte?: string | null;
+  filtroContratos?: RequestFiltroContratosEmissaoDTO | null;
+}
+
+export interface RequestFiltroContratosEmissaoDTO {
+  ids?: number[] | null;
+  identificacao?: string | null;
 }
 
 export interface RequestMeuPerfilDTO {
@@ -1485,8 +1492,8 @@ export interface RequestPainelEfetivoDTOPontoDiario {
   pendentesLancamento?: number;
   deficitContratual?: number;
   excedenteContratual?: number;
-  percentualCobertura?: number;
-  percentualAtendimento?: number;
+  percentualCobertura?: number | null;
+  percentualAtendimento?: number | null;
 }
 
 export interface RequestPainelEfetivoDTOResumo {
@@ -1499,8 +1506,8 @@ export interface RequestPainelEfetivoDTOResumo {
   pendentesLancamento?: number;
   deficitContratual?: number;
   excedenteContratual?: number;
-  percentualCobertura?: number;
-  percentualAtendimento?: number;
+  percentualCobertura?: number | null;
+  percentualAtendimento?: number | null;
 }
 
 export interface RequestPainelEfetivoDTODetalheContrato {
@@ -1514,8 +1521,8 @@ export interface RequestPainelEfetivoDTODetalheContrato {
   pendentesLancamento?: number;
   deficitContratual?: number;
   excedenteContratual?: number;
-  percentualCobertura?: number;
-  percentualAtendimento?: number;
+  percentualCobertura?: number | null;
+  percentualAtendimento?: number | null;
 }
 
 export interface RequestPainelEfetivoDTODetalheDimensao {
@@ -1526,8 +1533,8 @@ export interface RequestPainelEfetivoDTODetalheDimensao {
   presentes?: number;
   ausentes?: number;
   pendentesLancamento?: number;
-  percentualCobertura?: number;
-  percentualAtendimento?: number;
+  percentualCobertura?: number | null;
+  percentualAtendimento?: number | null;
   efetivoPrevisto?: number;
   deficitContratual?: number;
   excedenteContratual?: number;
@@ -1547,8 +1554,8 @@ export interface RequestPainelEfetivoDTOLinhaDimensionada {
   presentes?: number;
   ausentes?: number;
   pendentesLancamento?: number;
-  percentualCobertura?: number;
-  percentualAtendimento?: number;
+  percentualCobertura?: number | null;
+  percentualAtendimento?: number | null;
   efetivoPrevisto?: number;
   deficitContratual?: number;
   excedenteContratual?: number;
@@ -1650,7 +1657,7 @@ export interface RequestPainelGestaoDTOCoberturaFrequencia {
   empregadosEsperados?: number;
   registrosEsperados?: number;
   pendentes?: number;
-  percentualCobertura?: number;
+  percentualCobertura?: number | null;
   presencas?: number;
   ausencias?: number;
   ausenciasJustificadas?: number;
@@ -1674,8 +1681,8 @@ export interface RequestPainelGestaoDTOAnalisePeriodo {
   repousosTrabalhados?: number;
   empregadosComAusencia?: number;
   empregadosComAusenciaRecorrente?: number;
-  taxaPresenca?: number;
-  taxaAbsenteismo?: number;
+  taxaPresenca?: number | null;
+  taxaAbsenteismo?: number | null;
   ultimaAtualizacao?: string | null;
 }
 
@@ -1685,13 +1692,13 @@ export interface RequestPainelGestaoDTOComparativoPeriodo {
   registrosOperacionaisAnterior?: number;
   ausenciasAnterior?: number;
   repousosTrabalhadosAnterior?: number;
-  taxaPresencaAnterior?: number;
-  taxaAbsenteismoAnterior?: number;
+  taxaPresencaAnterior?: number | null;
+  taxaAbsenteismoAnterior?: number | null;
   variacaoRegistrosOperacionais?: number;
   variacaoAusencias?: number;
   variacaoRepousosTrabalhados?: number;
-  variacaoTaxaPresencaPp?: number;
-  variacaoTaxaAbsenteismoPp?: number;
+  variacaoTaxaPresencaPp?: number | null;
+  variacaoTaxaAbsenteismoPp?: number | null;
 }
 
 export interface RequestPainelGestaoDTOPressaoOperacional {
@@ -1743,7 +1750,7 @@ export interface RequestPainelGestaoDTOPadraoSemanal {
   dia?: string | null;
   registrosOperacionais?: number;
   ausencias?: number;
-  taxaAbsenteismo?: number;
+  taxaAbsenteismo?: number | null;
 }
 
 export interface RequestPainelGestaoDTOUnidadeGestao {
@@ -2256,7 +2263,7 @@ export interface RequestRelatorioAbsenteismoDTO {
   atestados?: number;
   dsrPerdido?: number;
   spells?: number;
-  taxaIndividual?: number;
+  taxaIndividual?: number | null;
   disrupcao?: number;
   diasTrabalhaveis?: number;
   minutosPrevistos?: number;
@@ -2282,7 +2289,7 @@ export interface RequestRelatorioAbsenteismoResumoDTO {
   totalColaboradores?: number;
   diasTrabalhaveis?: number;
   alertasDisrupcao?: number;
-  taxaGeral?: number;
+  taxaGeral?: number | null;
   maioresTaxas?: Array<RequestRelatorioAbsenteismoDTO> | null;
   revisao?: RequestAvisoRevisaoRelatorioDTO | null;
   periodo?: RequestPeriodoAbsenteismoDTO | null;
@@ -2345,6 +2352,7 @@ export interface RequestRelatorioFrequenciaConsolidadoDTODia {
   minutosPagaveis?: number;
   calculoVersao?: string | null;
   ocorrenciaSobreposta?: boolean;
+  folgaRemuneradaAprovada?: boolean;
 }
 
 export interface RequestRelatorioFrequenciaConsolidadoDTOTotais {

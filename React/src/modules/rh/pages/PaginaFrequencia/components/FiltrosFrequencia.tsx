@@ -1,3 +1,4 @@
+import { rotuloContratoRelatorio } from "../../../../../core/formatters/contratoRelatorio";
 import type { useLogicaFrequencia } from '../useLogicaFrequencia';
 type FrequencyModel = ReturnType<typeof useLogicaFrequencia>;
 import React, { useState, useEffect, useMemo, useRef, memo } from "react";
@@ -100,15 +101,11 @@ export const FiltrosFrequencia = memo(
 
     const todosSelecionados = contratosSelecionados.length === 0 || contratosSelecionados.length === listaDeContratos.length;
     
-    let rotuloContrato: string | null = "-- Todos os Contratos --";
-    if (!todosSelecionados) {
-        if (contratosSelecionados.length === 1) {
-            const c = listaDeContratos.find(c => String(c.id) === contratosSelecionados[0]);
-            rotuloContrato = c ? (c.numeroContrato ? `${c.numeroContrato} - ${c.descricao || c.descricao}` : (c.descricao || c.descricao)) : "1 selecionado";
-        } else {
-            rotuloContrato = `${contratosSelecionados.length} contratos selecionados`;
-        }
-    }
+    const contratoUnico = contratosSelecionados.length === 1
+      ? listaDeContratos.find(c => String(c.id) === contratosSelecionados[0]) : undefined;
+    const rotuloContrato = contratoUnico ? rotuloContratoRelatorio(contratoUnico)
+      : contratosSelecionados.length === 0 ? "-- Todos os Contratos --"
+      : `${contratosSelecionados.length} contratos selecionados`;
 
     const limparBuscaInterna = () => {
       setBuscaEmTempoReal("");
@@ -175,8 +172,7 @@ export const FiltrosFrequencia = memo(
                                className={estilos.dropdownContratosCheckbox}
                              />
                              <span className={`${estilos.dropdownContratosLabelItem} ${selecionado ? estilos.dropdownContratosLabelItemAtivo : ""}`}>
-                                {contrato.numeroContrato ? `${contrato.numeroContrato} - ` : ""}
-                                {contrato.descricao || "Contrato " + contrato.id}
+                                {rotuloContratoRelatorio(contrato)}
                              </span>
                            </label>
                          );

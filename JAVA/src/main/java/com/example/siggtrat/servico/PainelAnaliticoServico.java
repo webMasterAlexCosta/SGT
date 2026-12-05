@@ -1,5 +1,7 @@
 package com.example.siggtrat.servico;
 
+import static com.example.siggtrat.utilitario.UtilitarioPercentual.percentual;
+
 import com.example.siggtrat.constante.ConstantesDominio;
 import com.example.siggtrat.dto.PainelAnaliticoDTO;
 import com.example.siggtrat.dto.PainelAnaliticoDTO.*;
@@ -41,7 +43,7 @@ public class PainelAnaliticoServico implements com.example.siggtrat.diagnostico.
         try { periodo=ResolvedorPeriodoPainel.resolver(granularidade,ref); }
         catch(IllegalArgumentException e) { throw erro(HttpStatus.BAD_REQUEST,"Granularidade inválida. Use DIARIO, SEMANAL, MENSAL, TRIMESTRAL ou ANUAL."); }
         var faixas=ResolvedorPeriodoPainel.evolucao(granularidade,ref).stream().map(this::faixa).toList();
-        var consulta=resolverConsulta(contexto,faixas.get(0).inicio(),ref,contratoId,tipoUnidade,unidadeId);
+        var consulta=resolverConsulta(contexto,faixas.get(0).inicio(),ref,contratoId,tipoUnidade,unidadeId,periodo.inicio());
         var prestadores=repo.prestadores(consulta.contratos().stream().map(Opcao::id).toList());
         if (prestadorId!=null && prestadores.stream().noneMatch(p->p.id().equals(prestadorId))) throw erro(HttpStatus.FORBIDDEN,"Prestador fora do escopo autorizado.");
         var original=consulta.filtro();
@@ -84,11 +86,11 @@ public class PainelAnaliticoServico implements com.example.siggtrat.diagnostico.
         var detalhes=efetivo.obterDetalhamentoContratos(ref,contratoId,lotacao,null,null,gestao,se,prestadorId);
         long previsto=0,alocado=0,lancados=0,pendentes=0;
         for(var d:detalhes) { previsto+=d.efetivoPrevisto();alocado+=d.efetivoAlocado();lancados+=d.registrosLancados();pendentes+=d.pendentesLancamento(); }
-        var retrato=new Retrato(previsto,alocado,lancados,pendentes,taxa(lancados,alocado),taxa(alocado,previsto),detalhes.size());
-        var metas=List.of(new Meta("COBERTURA","Cobertura de frequência",cobertura.semProva()>0?null:taxa(cobertura.lancados(),cobertura.esperados()),100D,
+        var retrato=new Retrato(previsto,alocado,lancados,pendentes,percentual(lancados,alocado),percentual(alocado,previsto),detalhes.size());
+        var metas=List.of(new Meta("COBERTURA","Cobertura de frequência",cobertura.semProva()>0?null:percentual(cobertura.lancados(),cobertura.esperados()),100D,
                     cobertura.lancados()+" / "+cobertura.esperados()+" esperados. Meta proposta após prazo; "+cobertura.semProva()+" sem prova de escala."),
                 new Meta("OCUPACAO","Ocupação do efetivo",retrato.ocupacao(),100D,alocado+" vinculados / "+previsto+" previstos. Meta proposta; déficit e excesso são distintos."),
-                new Meta("QUALIDADE_CADASTRAL","Qualidade cadastral",taxa(cobertura.comAdmissao(),cobertura.vinculados()),100D,
+                new Meta("QUALIDADE_CADASTRAL","Qualidade cadastral",percentual(cobertura.comAdmissao(),cobertura.vinculados()),100D,
                     cobertura.comAdmissao()+" / "+cobertura.vinculados()+" vínculos com admissão preenchida no cadastro consultado. Meta proposta; não mede toda a qualidade cadastral."));
         var tempestividade=repo.tempestividade(periodo.inicio(),ref,filtro);
         List<DiagnosticoContrato> diagnosticoContratos = new ArrayList<>();
@@ -134,7 +136,7 @@ public class PainelAnaliticoServico implements com.example.siggtrat.diagnostico.
                 ||inicio.isBefore(referencia.withDayOfYear(1).minusYears(4))||java.time.temporal.ChronoUnit.DAYS.between(inicio,fim)>365
                 ||pagina<0||pagina>100000||metrica==null||!List.of("registros","presencas","ausencias","dentro","fora","revisao","indeterminado").contains(metrica))
             throw erro(HttpStatus.BAD_REQUEST,"Intervalo, métrica ou página inválidos para o detalhamento.");
-        var consulta=resolverConsulta(contexto,referencia.withDayOfYear(1).minusYears(4),referencia,contratoId,tipoUnidade,unidadeId);
+        var consulta=resolverConsulta(contexto,referencia.withDayOfYear(1).minusYears(4),referencia,contratoId,tipoUnidade,unidadeId,inicio);
         var f=consulta.filtro();
         if (prestadorId!=null && repo.prestadores(consulta.contratos().stream().map(Opcao::id).toList()).stream().noneMatch(p->p.id().equals(prestadorId)))
             throw erro(HttpStatus.FORBIDDEN,"Prestador fora do escopo autorizado.");
@@ -143,7 +145,7 @@ public class PainelAnaliticoServico implements com.example.siggtrat.diagnostico.
 
     private record Consulta(Filtro filtro,Long lotacao,List<Opcao> unidades,List<Opcao> contratos) {}
     private Consulta resolverConsulta(PainelServico.PainelCalculoContexto contexto,LocalDate inicioHistorico,LocalDate ref,
-                                       Long contratoId,String tipoUnidade,Long unidadeId) {
+                                       Long contratoId,String tipoUnidade,Long unidadeId,LocalDate inicioPeriodo) {
         if((contratoId!=null&&contratoId<=0)||(unidadeId!=null&&unidadeId<=0)) throw erro(HttpStatus.BAD_REQUEST,"Identificador de filtro inválido.");
         TipoUnidade tipo=contexto.gestaoLocalId()!=null?TipoUnidade.LOTACAO:contexto.superintendenciaId()!=null?TipoUnidade.GESTAO_LOCAL:TipoUnidade.SUPERINTENDENCIA;
         if(tipoUnidade!=null&&!tipo.name().equals(tipoUnidade)) throw erro(HttpStatus.FORBIDDEN,"O tipo de unidade não pertence ao nível autorizado do painel.");
@@ -151,7 +153,7 @@ public class PainelAnaliticoServico implements com.example.siggtrat.diagnostico.
         if(unidadeId!=null&&unidades.stream().noneMatch(u->u.id().equals(unidadeId))) throw erro(HttpStatus.FORBIDDEN,"Unidade fora do escopo autorizado.");
         Long gestao=contexto.gestaoLocalId(),se=contexto.superintendenciaId(),lotacao=null;
         if(unidadeId!=null) switch(tipo) { case SUPERINTENDENCIA -> se=unidadeId; case GESTAO_LOCAL -> gestao=unidadeId; case LOTACAO -> lotacao=unidadeId; }
-        var contratos=efetivo.listarContratos(gestao,se,lotacao,null,null,inicioHistorico,ref).stream().map(c->new Opcao(c.id(),c.nome())).toList();
+        var contratos=efetivo.listarContratos(gestao,se,lotacao,null,null,inicioHistorico,ref,inicioPeriodo).stream().map(c->new Opcao(c.id(),c.nome())).toList();
         if(contratoId!=null&&contratos.stream().noneMatch(c->c.id().equals(contratoId))) throw erro(HttpStatus.FORBIDDEN,"Contrato fora do escopo ou do histórico consultado.");
         return new Consulta(new Filtro(gestao,se,contratoId,tipo,unidadeId),lotacao,unidades,contratos);
     }
@@ -166,7 +168,6 @@ public class PainelAnaliticoServico implements com.example.siggtrat.diagnostico.
 
     private Faixa faixa(ResolvedorPeriodoPainel.Faixa f) { return new Faixa(f.inicio(),f.fim(),f.rotulo(),f.parcial()); }
     private Totais valor(List<Totais> valores,int i) { return i<valores.size()?valores.get(i):Totais.vazio(); }
-    private Double taxa(long n,long d) { return d==0?null:Math.round(n*10000D/d)/100D; }
     private Comparacao comparacao(long atual,long anterior) { return new Comparacao(atual-anterior,anterior==0?null:Math.round((atual-anterior)*10000D/anterior)/100D); }
     private ResponseStatusException erro(HttpStatus status,String mensagem) { return new ResponseStatusException(status,mensagem); }
 }

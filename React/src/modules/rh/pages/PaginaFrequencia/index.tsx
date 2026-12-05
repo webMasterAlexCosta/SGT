@@ -6,6 +6,7 @@ import { FiltrosFrequencia } from "./components/FiltrosFrequencia.tsx";
 import { TabelaFrequencia } from "./components/TabelaFrequencia.tsx";
 import { PainelFechamentoFrequencia } from "./components/PainelFechamentoFrequencia.tsx";
 import { LancamentoPorVinculo } from "./components/LancamentoPorVinculo.tsx";
+import { AcompanhamentoPosto } from "./components/AcompanhamentoPosto";
 
 import estilos from "./index.module.css";
 
@@ -55,6 +56,11 @@ export const PaginaFrequencia = () => {
   const [tourAberto, setTourAberto] = useState(false);
   const { estado, filtros, acoes, auth, utilitarios, ModalConfirmacao } =
     useLogicaFrequencia();
+
+  const nomeLotacao = filtros.listaLotacoesVisiveisAoUsuario?.find(lotacao =>
+    String(lotacao.id) === filtros.lotacaoSelecionadaPeloUsuario)?.nome;
+  const nomeTurno = filtros.listaTurnosVisiveisAoUsuario?.find(turno =>
+    String(turno.id) === filtros.turnoSelecionadoPeloUsuario)?.descricao;
 
   return (
     <div className={estilos.containerPagina}>
@@ -116,6 +122,12 @@ export const PaginaFrequencia = () => {
         aoMudarJustificativaRetificacao={acoes.setJustificativaRetificacao}
       />
 
+      {auth.eUsuarioOperacional && <AcompanhamentoPosto
+        lotacaoId={filtros.lotacaoSelecionadaPeloUsuario}
+        jornadaId={filtros.turnoSelecionadoPeloUsuario}
+        rotuloPosto={[nomeLotacao, nomeTurno].filter(Boolean).join(' · ')}
+      />}
+
       <LancamentoPorVinculo
         dataReferencia={estado.dataReferenciaAtiva}
         lotacaoId={filtros.lotacaoSelecionadaPeloUsuario}
@@ -127,6 +139,7 @@ export const PaginaFrequencia = () => {
         podeLancar={auth.podeRealizarFrequencias}
         bloqueado={estado.indicadorSalvamento}
         dataValida={estado.statusDaDataValidada.valid}
+        buscaInicial={filtros.termoDeBuscaDigitado}
         aoSalvar={acoes.recarregarFrequencia}
       />
 

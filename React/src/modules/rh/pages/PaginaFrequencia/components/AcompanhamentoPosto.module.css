@@ -1,0 +1,24 @@
+.painel {
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--c-ardosia-200);
+  border-radius: .6rem;
+  background: var(--bg-branco);
+  color: var(--c-ardosia-700);
+}
+.painel summary { cursor: pointer; font-weight: 650; }
+.painel p { margin: .75rem 0; font-size: .875rem; }
+.filtros { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem; }
+.filtros label { display: grid; gap: .35rem; font-size: .875rem; font-weight: 600; }
+.filtros select, .filtros input {
+  padding: .5rem;
+  border: 1px solid var(--c-ardosia-300);
+  border-radius: .4rem;
+  background: var(--bg-branco);
+  color: inherit;
+  font: inherit;
+}
+.rolagem { overflow-x: auto; }
+.rolagem table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.rolagem th, .rolagem td { padding: .5rem; border-bottom: 1px solid var(--c-ardosia-200); text-align: right; }
+.rolagem th:first-child { text-align: left; white-space: nowrap; }
+.rolagem thead, .rolagem tfoot { background: var(--c-ardosia-100); font-weight: 650; }

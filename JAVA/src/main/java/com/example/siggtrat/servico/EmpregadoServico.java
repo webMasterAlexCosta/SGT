@@ -331,7 +331,7 @@ public class EmpregadoServico implements com.example.siggtrat.diagnostico.Diagno
                         org.springframework.data.domain.Sort.by("id").ascending()));
         Specification<Empregado> especificacaoFinal = consultaCanonica.especificacao();
         String chaveCache = redisCacheKeyServico.consulta(
-                "empregados-frequencia-elegivel-v3",
+                "empregados-frequencia-elegivel-v4",
                 dataRef, contratosNormalizados, lotacaoId, turnoId, searchTerm, skipCount,
                 paginaSegura.getPageNumber(), paginaSegura.getPageSize(), paginaSegura.getSort());
         PaginaCacheDTO<EmpregadoFrequenciaDTO> paginaCache = redisQueryCacheServico.empregadosFrequencia(
@@ -648,7 +648,8 @@ public class EmpregadoServico implements com.example.siggtrat.diagnostico.Diagno
         return new EmpregadoFrequenciaDTO(dto.id(), minimizador.nome(dto.nome(), nivel),
                 minimizador.matricula(UtilitarioMatricula.formatarParaExibicao(dto.matricula()), nivel),
                 minimizador.cpf(dto.cpf(), nivel), dto.lotacaoNome(), dto.lotacaoId(),
-                dto.turnoDescricao(), dto.turnoId(), dto.cargoNome());
+                dto.turnoDescricao(), dto.turnoId(), dto.cargoNome(),
+                acessoOrganizacionalServico.podeUsarFrequenciaDiaria(usuario) ? dto.vinculoContratualId() : null);
     }
 
 

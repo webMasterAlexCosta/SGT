@@ -19,6 +19,7 @@ import com.example.siggtrat.dto.PosicaoTemporalContratoLeituraDTO;
 import com.example.siggtrat.excecao.ExcecaoVersaoRascunhoContrato;
 import com.example.siggtrat.seguranca.ExigirSenha;
 import com.example.siggtrat.servico.ContratoServico;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -51,6 +52,12 @@ public class ContratoControlador implements com.example.siggtrat.diagnostico.Dia
     @GetMapping("/opcoes")
     public List<ContratoOpcaoDTO> obterOpcoes() {
         return servico.obterOpcoes();
+    }
+
+    @GetMapping("/opcoes-frequencia")
+    public List<ContratoOpcaoDTO> obterOpcoesFrequencia(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate dataRef) {
+        return servico.obterOpcoesFrequencia(dataRef);
     }
 
     @GetMapping("/{id}")

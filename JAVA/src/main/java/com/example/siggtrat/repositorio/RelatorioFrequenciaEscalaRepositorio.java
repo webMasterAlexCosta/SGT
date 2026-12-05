@@ -1,5 +1,6 @@
 package com.example.siggtrat.repositorio;
 
+import com.example.siggtrat.dto.VersaoContratoNegocialDTO;
 import com.example.siggtrat.utilitario.PrecisaoTemporal;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -28,7 +29,8 @@ public class RelatorioFrequenciaEscalaRepositorio {
 
     /** Intervalos já reconstruídos pelo motor contratual, com limites diários inclusivos. */
     public record FaixaResponsabilidade(Long contratoId, Long gestaoLocalId, Long superintendenciaId,
-                                         LocalDate inicio, LocalDate fim, String numeroContrato) {}
+                                         LocalDate inicio, LocalDate fim, String numeroContrato,
+                                         String identidadeDocumento, VersaoContratoNegocialDTO versaoContratual) {}
 
     public record EscopoConsulta(Long gestaoLocalId, Long superintendenciaId, boolean operacional,
                                   List<EscopoOperacional> pares,

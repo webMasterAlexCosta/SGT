@@ -1,8 +1,6 @@
 package com.example.siggtrat.etapa11;
 
 import com.example.siggtrat.dto.AvisoRevisaoRelatorioDTO;
-import com.example.siggtrat.repositorio.JornadaRepositorio;
-import com.example.siggtrat.repositorio.LotacaoRepositorio;
 import com.example.siggtrat.servico.*;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -34,7 +32,7 @@ class ExportacaoRelatorioAvisoEtapa11Test {
         RelatorioExportacaoServico exportacao = new RelatorioExportacaoServico(
                 frequencia, mock(RelatorioTerceirizadosServico.class),
                 new ArmazenamentoTemporarioRelatorioServico(temporarios.toString(), 3_600_000L),
-                mock(LotacaoRepositorio.class), mock(JornadaRepositorio.class), pendencias);
+                pendencias);
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
 
         exportacao.exportarFrequenciaXlsx(bytes, LocalDate.of(2026, 8, 1),

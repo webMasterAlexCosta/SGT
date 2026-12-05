@@ -35,9 +35,9 @@ let carregarPagina, carregarResumo, carregarFiltros;
 
 describe('Competência administrativa nos limites de mês e ano', () => {
   it.each([
-    ['2024-03-01T01:30:00Z', 2024, 2, '2024-02-01', '2024-02-29'],
-    ['2026-01-01T01:30:00Z', 2025, 12, '2025-12-01', '2025-12-31'],
-  ])('abre os filtros civis em São Paulo para %s', async (instante, ano, mes, inicio, fim) => {
+    ['2024-03-01T01:30:00Z', 2024, 2, '2024-02-01', '2024-02-28'],
+    ['2026-01-01T01:30:00Z', 2025, 12, '2025-12-01', '2025-12-30'],
+  ])('abre na competência de Brasília e usa o último dia concluído para %s', async (instante, ano, mes, inicio, fim) => {
     vi.setSystemTime(new Date(instante));
     const frequencia = await abrir('frequencia');
     expect(screen.getByLabelText('Início', { exact: true })).toHaveValue(inicio);
@@ -165,7 +165,7 @@ for (const tipo of ['frequencia', 'absenteismo']) {
       expect(botaoExcel()).toBeEnabled();
       if (campo === 'contrato' && tipo === 'frequencia') {
         fireEvent.click(screen.getByRole('button', { name: /Todos os contratos autorizados/ }));
-        fireEvent.click(screen.getByRole('checkbox', { name: 'Contrato Alfa' }));
+        fireEvent.click(screen.getByRole('checkbox', { name: 'C-1 · Contrato Alfa', exact: true }));
       } else {
         const [label, valor] = {
           inicio: ['Início', '2026-01-02'], fim: ['Fim', '2026-11-02'], mes: ['Mês da competência', '1'], ano: ['Ano da competência', '2025'],

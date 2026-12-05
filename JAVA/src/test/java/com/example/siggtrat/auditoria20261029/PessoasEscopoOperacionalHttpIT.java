@@ -64,6 +64,41 @@ class PessoasEscopoOperacionalHttpIT extends AuditoriaHttpSuporte {
         assertThat(alocacao.path("jornadaId").asLong()).isEqualTo(c.jornadaA.getId());
     }
 
+    @Test
+    void nomeComAlgarismoNaoViraBuscaParcialDeCpfEEncontraVinculoNaPrimeiraPagina() throws Exception {
+        var c = criarCenario();
+        c.pessoaA.setNome("Cadastro sintético de ensaio 1");
+        declararFonteNominalSintetica(c, "BUSCA-NOME-COM-ALGARISMO");
+        for (int i = 0; i < 26; i++) {
+            Pessoa pessoa = pessoa("Amostra sintética " + i, cpf(731000000 + i));
+            var vinculo = vinculo(pessoa, c.contratoA);
+            alocacao(vinculo, c.composicaoA);
+        }
+        em.flush();
+        var idContrato = c.contratoA.getId().toString();
+        var nome = c.pessoaA.getNome();
+        for (var usuario : List.of(c.operacionalA, c.localA, c.estadualA)) {
+            var pessoas = dados(executar(usuario, get("/api/pessoas").param("contratoId", idContrato)
+                    .param("ativoEm", DATA.toString()).param("busca", nome).param("size", "20"), 200,
+                    "Nome com algarismo é pesquisado como texto"));
+            assertThat(pessoas.path("totalElements").asLong()).isEqualTo(1);
+            assertThat(pessoas.path("content").get(0).path("id").asLong()).isEqualTo(c.pessoaA.getId());
+        }
+
+        var buscaVinculo = dados(executar(c.operacionalA, get("/api/vinculos-contratuais/elegiveis-frequencia")
+                .param("dataRef", DATA.toString()).param("lotacaoId", c.lotacaoA.getId().toString())
+                .param("jornadaId", c.jornadaA.getId().toString()).param("contratoId", idContrato)
+                .param("busca", nome).param("size", "5"), 200, "Busca de vínculo filtra antes de paginar"));
+        assertThat(buscaVinculo.path("totalElements").asLong()).isEqualTo(1);
+        assertThat(buscaVinculo.path("content").get(0).path("id").asLong()).isEqualTo(c.vinculoA.getId());
+
+        var cpf = c.pessoaA.getCpf().replaceFirst("([0-9]{3})([0-9]{3})([0-9]{3})([0-9]{2})", "$1.$2.$3-$4");
+        var porCpf = dados(executar(c.localA, get("/api/pessoas").param("contratoId", idContrato)
+                .param("busca", cpf), 200, "CPF pontuado continua autorizado no mesmo escopo"));
+        assertThat(porCpf.path("totalElements").asLong()).isEqualTo(1);
+        assertThat(porCpf.path("content").get(0).path("id").asLong()).isEqualTo(c.pessoaA.getId());
+    }
+
     private Jornada turnoExterno(Cenario c) {
         Jornada j=new Jornada(); j.setDescricao("TURNO EXTERNO "+c.gestaoA.getId()); j.setGestaoLocal(c.gestaoA);
         for(DayOfWeek dia:DayOfWeek.values()) { JornadaDiaSemana d=new JornadaDiaSemana(); d.setJornada(j); d.setDiaSemana(dia); d.setDiaTrabalho(dia.getValue()<=5);

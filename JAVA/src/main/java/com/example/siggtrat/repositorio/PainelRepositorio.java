@@ -335,7 +335,7 @@ public class PainelRepositorio {
         long esperados = valorLong(row, "esperados");
         long registros = valorLong(row, "registros_lancados");
         long pendentes = Math.max(0, esperados - registros);
-        double cobertura = esperados > 0 ? arredondarUmaCasa(registros * 100.0 / esperados) : 100.0;
+        Double cobertura = taxaComBase(registros, esperados);
         return new PainelGestaoDTO.CoberturaFrequencia(
                 referencia,
                 empregadosAtivos,
@@ -425,8 +425,8 @@ public class PainelRepositorio {
                 valorLong(row, "rts"),
                 valorLong(row, "empregados_ausencia"),
                 valorLong(row, "empregados_recorrentes"),
-                operacionais > 0 ? arredondarUmaCasa(presencasGerenciais * 100.0 / operacionais) : 0.0,
-                operacionais > 0 ? arredondarUmaCasa(ausencias * 100.0 / operacionais) : 0.0,
+                taxaComBase(presencasGerenciais, operacionais),
+                taxaComBase(ausencias, operacionais),
                 valorDataHora(row, "ultima_atualizacao")
         );
     }
@@ -592,7 +592,7 @@ public class PainelRepositorio {
                     nomeDiaSemana(rs.getInt("ordem")),
                     operacionais,
                     ausencias,
-                    operacionais > 0 ? arredondarUmaCasa(ausencias * 100.0 / operacionais) : 0.0
+                    taxaComBase(ausencias, operacionais)
             );
         });
     }
@@ -1191,6 +1191,10 @@ public class PainelRepositorio {
         if (value instanceof LocalDateTime localDateTime) return localDateTime;
         if (value instanceof Timestamp timestamp) return timestamp.toLocalDateTime();
         return null;
+    }
+
+    private Double taxaComBase(long numerador, long denominador) {
+        return denominador == 0 ? null : arredondarUmaCasa(numerador * 100.0 / denominador);
     }
 
     private double arredondarUmaCasa(double value) {

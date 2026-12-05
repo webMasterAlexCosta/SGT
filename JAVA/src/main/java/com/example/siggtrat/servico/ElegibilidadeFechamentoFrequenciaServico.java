@@ -192,11 +192,49 @@ public class ElegibilidadeFechamentoFrequenciaServico implements com.example.sig
         return query.getResultList();
     }
 
+    /**
+     * Cada contrato da grade precisa de ao menos um vínculo elegível. A existência
+     * de frequência não interfere no recorte. Usa a mesma transação de leitura
+     * da consulta do fechamento, com liberação das entidades após cada página.
+     */
+    Set<Long> contratosElegiveis(LocalDate data, Long lotacao, Long jornada, Instant conhecimento) {
+        List<Long> contratosDoPosto = em.createQuery("""
+                select distinct v.contrato.id from VinculoContratual v
+                where exists (select a.id from AlocacaoVinculo a where a.vinculo = v
+                    and a.lotacao.id = :lotacao and a.jornada.id = :jornada)
+                """, Long.class).setParameter("lotacao", lotacao)
+                .setParameter("jornada", jornada).getResultList();
+        Set<Long> elegiveis = new HashSet<>();
+        for (Long contrato : contratosDoPosto) {
+            if (contratoTemVinculoElegivel(data, lotacao, jornada, contrato, conhecimento)) elegiveis.add(contrato);
+        }
+        return Set.copyOf(elegiveis);
+    }
+
+    private boolean contratoTemVinculoElegivel(LocalDate data, Long lotacao, Long jornada,
+            Long contrato, Instant conhecimento) {
+        long cursor = 0;
+        List<Long> filtro = List.of(contrato);
+        while (true) {
+            List<Long> ids = candidatosVinculo(lotacao, jornada, filtro, cursor, PAGINA);
+            boolean encontrou = ids.stream().map(id -> contextoElegivel(id, data, lotacao, jornada, filtro, conhecimento))
+                    .filter(Objects::nonNull).anyMatch(ctx -> !possuiColisaoDeIdentidade(ctx.pessoa()));
+            em.clear();
+            if (encontrou || ids.size() < PAGINA) return encontrou;
+            cursor = ids.getLast();
+        }
+    }
+
     private ResolvedorContextoTemporalFrequenciaServico.Contexto contextoElegivel(Long id, LocalDate data,
                                     Long lotacao, Long jornada, List<Long> contratosIds) {
+        return contextoElegivel(id, data, lotacao, jornada, contratosIds, null);
+    }
+
+    private ResolvedorContextoTemporalFrequenciaServico.Contexto contextoElegivel(Long id, LocalDate data,
+                                    Long lotacao, Long jornada, List<Long> contratosIds, Instant corte) {
         VinculoContratual v = em.find(VinculoContratual.class, id);
         if (v == null || v.getContrato() == null || !contratosIds.isEmpty() && !contratosIds.contains(v.getContrato().getId())) return null;
-        Instant conhecimento = Instant.now();
+        Instant conhecimento = corte == null ? Instant.now() : corte;
         var pv = vinculos.reconstruir(v, data, conhecimento);
         if (pv.situacaoTemporal() != SituacaoTemporalVinculo.VIGENTE) return null;
         var pc = contratos.reconstruirPosicao(v.getContrato(), data, conhecimento);
@@ -207,7 +245,8 @@ public class ElegibilidadeFechamentoFrequenciaServico implements com.example.sig
         if (pa.situacaoTemporal() != SituacaoTemporalAlocacao.VIGENTE
                 || !Objects.equals(lotacao, pa.lotacaoId()) || !Objects.equals(jornada, pa.jornadaId())) return null;
         // Valida também a responsabilidade histórica do contrato e a coerência da combinação.
-        return resolvedor.resolverPorVinculo(id, data);
+        return corte == null ? resolvedor.resolverPorVinculo(id, data)
+                : resolvedor.resolverPorVinculo(id, data, conhecimento);
     }
 
     private boolean empregadoElegivel(Long id, LocalDate data, Long lotacao, Long jornada, List<Long> contratosIds) {

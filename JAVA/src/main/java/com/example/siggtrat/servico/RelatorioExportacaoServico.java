@@ -1,15 +1,17 @@
 package com.example.siggtrat.servico;
 
 import com.example.siggtrat.constante.ConstantesDominio;
+import com.example.siggtrat.dominio.relatorio.FormatoEmissaoRelatorio;
+import com.example.siggtrat.dominio.relatorio.TipoRelatorioAdministrativo;
 import com.example.siggtrat.dto.RelatorioAbsenteismoDTO;
+import com.example.siggtrat.dto.RelatorioAbsenteismoResumoDTO;
 import com.example.siggtrat.dto.PeriodoAbsenteismoDTO;
+import com.example.siggtrat.dto.PeriodoFrequenciaDTO;
 import com.example.siggtrat.dto.RelatorioFrequenciaConsolidadoDTO;
 import com.example.siggtrat.dto.RelatorioTerceirizadosDTO;
 import com.example.siggtrat.dto.AvisoRevisaoRelatorioDTO;
 import com.example.siggtrat.utilitario.XlsxStreamingWriter;
 import com.example.siggtrat.utilitario.XlsxStreamingWriter.Cell;
-import com.example.siggtrat.repositorio.JornadaRepositorio;
-import com.example.siggtrat.repositorio.LotacaoRepositorio;
 import com.lowagie.text.Document;
 import com.lowagie.text.DocumentException;
 import com.lowagie.text.Font;
@@ -44,7 +46,9 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Consumer;
 import java.util.function.LongConsumer;
+import java.util.function.ToLongFunction;
 
 /**
  * Exportação de relatórios nacionais em lotes e com persistência temporária no servidor.
@@ -61,6 +65,12 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
 
 
     private static final int LOTE = RelatorioFrequenciaConsolidadoServico.TAMANHO_LOTE_EXPORTACAO;
+    private static final int DIAS_POR_BLOCO_PDF = 20;
+    private static final int ALOCACOES_POR_TABELA_PDF = 80;
+    private static final int COLUNAS_IDENTIFICACAO_FREQUENCIA_XLSX = 6;
+    private static final DateTimeFormatter DIA_MES = DateTimeFormatter.ofPattern("dd/MM");
+    private static final List<String> COLUNAS_TOTAIS_FREQUENCIA =
+            List.of("P", "PP", "F", "AT", "D", "RT", "H.REAL", "H.NOT", "H.PAG", "H.PAG DEC");
     private static final DateTimeFormatter DATA_BR = DateTimeFormatter.ofPattern("dd/MM/yyyy");
     private static final DateTimeFormatter DATA_HORA_BR = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
     private static final DateTimeFormatter DATA_HORA_ARQUIVO = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss");
@@ -108,7 +118,9 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             new StatusVisual("D", "Descanso (Folga/DSR)", DESCANSO_CLARO, DESCANSO_TEXTO, new Color(209, 213, 219), XlsxStreamingWriter.STYLE_STATUS_D),
             new StatusVisual("SUSP", "Suspensão", ROSA_CLARO, ROSA_TEXTO, new Color(254, 205, 211), XlsxStreamingWriter.STYLE_STATUS_SUSP),
             new StatusVisual("ADV", "Advertência", AMBAR_CLARO, AMBAR_TEXTO, new Color(253, 230, 138), XlsxStreamingWriter.STYLE_STATUS_ADV),
-            new StatusVisual("FR", "Folga Remunerada", TEAL_CLARO, TEAL_TEXTO, new Color(153, 246, 228), XlsxStreamingWriter.STYLE_STATUS_FR)
+            new StatusVisual("FR", "Folga Remunerada", TEAL_CLARO, TEAL_TEXTO, new Color(153, 246, 228), XlsxStreamingWriter.STYLE_STATUS_FR),
+            new StatusVisual("SL", "Pendente de lançamento", AMBAR_CLARO, AMBAR_TEXTO, new Color(253, 230, 138), XlsxStreamingWriter.STYLE_STATUS_ADV),
+            new StatusVisual("NA", "Sem alocação na data", DESCANSO_CLARO, DESCANSO_TEXTO, new Color(209, 213, 219), XlsxStreamingWriter.STYLE_STATUS_D)
     );
 
     private static final LongConsumer SEM_PROGRESSO = ignorado -> { };
@@ -116,23 +128,17 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
     private final RelatorioFrequenciaConsolidadoServico frequenciaServico;
     private final RelatorioTerceirizadosServico terceirizadosServico;
     private final ArmazenamentoTemporarioRelatorioServico armazenamentoTemporario;
-    private final LotacaoRepositorio lotacaoRepositorio;
-    private final JornadaRepositorio jornadaRepositorio;
     private final PendenciaAdministrativaServico pendencias;
 
     public RelatorioExportacaoServico(
             RelatorioFrequenciaConsolidadoServico frequenciaServico,
             RelatorioTerceirizadosServico terceirizadosServico,
             ArmazenamentoTemporarioRelatorioServico armazenamentoTemporario,
-            LotacaoRepositorio lotacaoRepositorio,
-            JornadaRepositorio jornadaRepositorio,
             PendenciaAdministrativaServico pendencias
     ) {
         this.frequenciaServico = frequenciaServico;
         this.terceirizadosServico = terceirizadosServico;
         this.armazenamentoTemporario = armazenamentoTemporario;
-        this.lotacaoRepositorio = lotacaoRepositorio;
-        this.jornadaRepositorio = jornadaRepositorio;
         this.pendencias = pendencias;
     }
 
@@ -152,14 +158,24 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
 
     public void exportarFrequenciaXlsx(OutputStream output, LocalDate inicio, LocalDate fim,
                                        Collection<Long> contratoIds, Long lotacaoId, Long jornadaId) throws IOException {
-        ContextoFrequencia contexto = criarContextoFrequencia(contratoIds, lotacaoId, jornadaId);
+        exportarFrequenciaXlsx(output, inicio, fim, contratoIds, lotacaoId, jornadaId,
+                criarContextoFrequencia(contratoIds, lotacaoId, jornadaId));
+    }
+
+    public void exportarFrequenciaXlsx(OutputStream output, LocalDate inicio, LocalDate fim,
+            Collection<Long> contratoIds, Long lotacaoId, Long jornadaId, ContextoFrequencia contexto) throws IOException {
         armazenamentoTemporario.transferirEExcluir(
                 prepararFrequenciaXlsx(inicio, fim, contratoIds, lotacaoId, jornadaId, contexto, SEM_PROGRESSO), output);
     }
 
     public void exportarFrequenciaPdf(OutputStream output, LocalDate inicio, LocalDate fim,
                                       Collection<Long> contratoIds, Long lotacaoId, Long jornadaId) throws IOException {
-        ContextoFrequencia contexto = criarContextoFrequencia(contratoIds, lotacaoId, jornadaId);
+        exportarFrequenciaPdf(output, inicio, fim, contratoIds, lotacaoId, jornadaId,
+                criarContextoFrequencia(contratoIds, lotacaoId, jornadaId));
+    }
+
+    public void exportarFrequenciaPdf(OutputStream output, LocalDate inicio, LocalDate fim,
+            Collection<Long> contratoIds, Long lotacaoId, Long jornadaId, ContextoFrequencia contexto) throws IOException {
         armazenamentoTemporario.transferirEExcluir(
                 prepararFrequenciaPdf(inicio, fim, contratoIds, lotacaoId, jornadaId, contexto, SEM_PROGRESSO), output);
     }
@@ -168,20 +184,11 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             Collection<Long> contratoIds, Long lotacaoId, Long jornadaId
     ) {
         String lotacao = lotacaoId == null
-                ? "Todas as lotações"
-                : lotacaoRepositorio.findById(lotacaoId)
-                        .map(item -> texto(item.getNome()))
-                        .orElse("Lotação " + lotacaoId);
+                ? "Todas as lotações" : frequenciaServico.rotuloLotacaoSelecionada(lotacaoId);
         String turno = jornadaId == null
-                ? "Todos os turnos"
-                : jornadaRepositorio.findById(jornadaId)
-                        .map(item -> texto(item.getDescricao()))
-                        .orElse("Turno " + jornadaId);
-        long quantidadeContratos = contratoIds == null ? 0L : contratoIds.stream().filter(java.util.Objects::nonNull).distinct().count();
-        String contratos = quantidadeContratos == 0
-                ? "Todos os contratos"
-                : quantidadeContratos == 1 ? "1 contrato selecionado" : quantidadeContratos + " contratos selecionados";
-        return new ContextoFrequencia(lotacao, turno, contratos, LocalDateTime.now(ZONA_BR));
+                ? "Todos os turnos" : frequenciaServico.rotuloJornadaSelecionada(jornadaId);
+        if (contratoIds != null && !contratoIds.isEmpty()) frequenciaServico.validarEscopoFrequenciaSemDias(contratoIds);
+        return new ContextoFrequencia(lotacao, turno, "Todos os contratos autorizados", LocalDateTime.now(ZONA_BR));
     }
 
     public String nomeArquivoFrequencia(ContextoFrequencia contexto, String formato) {
@@ -198,22 +205,8 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
     public ContextoAbsenteismo criarContextoAbsenteismo(
             Collection<Long> contratoIds, Long lotacaoId, Long jornadaId
     ) {
-        String lotacao = lotacaoId == null
-                ? "Todas as lotações"
-                : lotacaoRepositorio.findById(lotacaoId)
-                        .map(item -> texto(item.getNome()))
-                        .orElse("Lotação " + lotacaoId);
-        String turno = jornadaId == null
-                ? "Todos os turnos"
-                : jornadaRepositorio.findById(jornadaId)
-                        .map(item -> texto(item.getDescricao()))
-                        .orElse("Turno " + jornadaId);
-        long quantidadeContratos = contratoIds == null ? 0L
-                : contratoIds.stream().filter(java.util.Objects::nonNull).distinct().count();
-        String contratos = quantidadeContratos == 0
-                ? "Todos os contratos"
-                : quantidadeContratos == 1 ? "1 contrato selecionado" : quantidadeContratos + " contratos selecionados";
-        return new ContextoAbsenteismo(lotacao, turno, contratos, LocalDateTime.now(ZONA_BR));
+        var contexto = criarContextoFrequencia(contratoIds, lotacaoId, jornadaId);
+        return new ContextoAbsenteismo(contexto.lotacao(), contexto.turno(), contexto.contratos(), contexto.geradoEm());
     }
 
     public String nomeArquivoAbsenteismo(ContextoAbsenteismo contexto, String formato) {
@@ -280,12 +273,13 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             ContextoFrequencia contexto, LongConsumer progresso
     ) throws IOException {
         ContextoFrequencia seguro = contexto == null ? criarContextoFrequencia(contratoIds, lotacaoId, jornadaId) : contexto;
-        seguro = seguro.comAviso(pendencias.avisoRelatorio(inicio, fim, contratoIds, lotacaoId, jornadaId));
-        ContextoFrequencia contextoFinal = seguro;
+        PeriodoFrequenciaDTO periodo = periodoFrequencia(inicio, fim, seguro);
+        ContextoFrequencia contextoFinal = contextoFrequenciaApurado(seguro, periodo, contratoIds, lotacaoId, jornadaId);
         return armazenamentoTemporario.gerarArquivoConcluido(
-                "frequencia-" + inicio + "-" + fim, ".xlsx",
+                "frequencia-" + inicio + "-" + periodo.fimDaResposta(), ".xlsx",
                 arquivo -> gerarFrequenciaXlsxNoArquivo(
-                        arquivo, inicio, fim, contratoIds, lotacaoId, jornadaId, contextoFinal, progressoSeguro(progresso)));
+                        arquivo, periodo, contextoFinal, progressoSeguro(progresso),
+                        fonteFrequencia(periodo, contratoIds, lotacaoId, jornadaId)));
     }
 
     public Path prepararFrequenciaPdf(
@@ -293,12 +287,100 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             ContextoFrequencia contexto, LongConsumer progresso
     ) throws IOException {
         ContextoFrequencia seguro = contexto == null ? criarContextoFrequencia(contratoIds, lotacaoId, jornadaId) : contexto;
-        seguro = seguro.comAviso(pendencias.avisoRelatorio(inicio, fim, contratoIds, lotacaoId, jornadaId));
-        ContextoFrequencia contextoFinal = seguro;
+        PeriodoFrequenciaDTO periodo = periodoFrequencia(inicio, fim, seguro);
+        ContextoFrequencia contextoFinal = contextoFrequenciaApurado(seguro, periodo, contratoIds, lotacaoId, jornadaId);
         return armazenamentoTemporario.gerarArquivoConcluido(
-                "frequencia-" + inicio + "-" + fim, ".pdf",
+                "frequencia-" + inicio + "-" + periodo.fimDaResposta(), ".pdf",
                 arquivo -> gerarFrequenciaPdfNoArquivo(
-                        arquivo, inicio, fim, contratoIds, lotacaoId, jornadaId, contextoFinal, progressoSeguro(progresso)));
+                        arquivo, periodo, contextoFinal, progressoSeguro(progresso),
+                        fonteFrequencia(periodo, contratoIds, lotacaoId, jornadaId)));
+    }
+
+    private ToLongFunction<Consumer<List<RelatorioFrequenciaConsolidadoDTO.Linha>>> fonteFrequencia(
+            PeriodoFrequenciaDTO periodo, Collection<Long> contratos, Long lotacao, Long jornada) {
+        if (periodo.semDiasConcluidos()) return destino -> 0;
+        return destino -> frequenciaServico.processarFrequenciaEmLotes(
+                periodo.inicio(), periodo.dataCorte(), contratos, lotacao, jornada, LOTE, destino);
+    }
+
+    public Path prepararArquivoFormal(RelatorioAdministrativoServico.DocumentoEmissao documento) throws IOException {
+        var meta = documento.metadados();
+        var periodo = meta.periodo();
+        var aviso = new AvisoRevisaoRelatorioDTO(meta.sujeitoARevisao(), meta.quantidadePendencias(), meta.aviso());
+        var gerado = LocalDateTime.ofInstant(meta.geradoEm(), ZONA_BR);
+        boolean pdf = meta.formato() == FormatoEmissaoRelatorio.PDF;
+        return armazenamentoTemporario.gerarArquivoConcluido(
+                "emissao-" + meta.id(), pdf ? ".pdf" : ".xlsx", saida -> {
+                    if (meta.tipo() == TipoRelatorioAdministrativo.FREQUENCIA_CONSOLIDADA) {
+                        var contexto = new ContextoFrequencia(documento.lotacao(), documento.turno(),
+                                documento.contratos(), gerado, aviso, periodo);
+                        var fonte = fonteSnapshot(documento.frequencia(),
+                                documento.frequencia().stream().map(RelatorioFrequenciaConsolidadoDTO.Linha::empregadoId)
+                                        .distinct().count());
+                        if (pdf) gerarFrequenciaPdfNoArquivo(saida, periodo, contexto, SEM_PROGRESSO, fonte);
+                        else gerarFrequenciaXlsxNoArquivo(saida, periodo, contexto, SEM_PROGRESSO, fonte);
+                    } else {
+                        var corte = new PeriodoAbsenteismoDTO(
+                                periodo.inicio(), periodo.fim(), periodo.dataCorte(), periodo.periodoParcial());
+                        boolean semLinhas = documento.absenteismo().isEmpty();
+                        var contexto = new ContextoAbsenteismo(documento.lotacao(), documento.turno(),
+                                documento.contratos(), gerado, aviso, corte,
+                                documento.contratosComExercicio() || semLinhas,
+                                documento.identidadeTemporal());
+                        var fonte = fonteSnapshot(documento.absenteismo(),
+                                documento.absenteismo().stream().map(RelatorioAbsenteismoDTO::empregadoId)
+                                        .distinct().count());
+                        if (pdf) {
+                            gerarAbsenteismoPdfNoArquivo(saida, periodo.inicio(), periodo.fim(),
+                                    3, 50, contexto, SEM_PROGRESSO, fonte);
+                        } else {
+                            gerarAbsenteismoXlsxNoArquivo(saida, periodo.inicio(), periodo.fim(),
+                                    3, 50, contexto, SEM_PROGRESSO, fonte, semLinhas);
+                        }
+                    }
+                });
+    }
+
+    private static <T> ToLongFunction<Consumer<List<T>>> fonteSnapshot(List<T> registros, long colaboradores) {
+        return destino -> {
+            for (int inicio = 0; inicio < registros.size(); inicio += LOTE) {
+                destino.accept(registros.subList(inicio, Math.min(inicio + LOTE, registros.size())));
+            }
+            return colaboradores;
+        };
+    }
+
+    private PeriodoFrequenciaDTO periodoFrequencia(LocalDate inicio, LocalDate fim, ContextoFrequencia contexto) {
+        // A fila e o download direto conservam o corte validado na solicitação.
+        if (contexto.periodo() != null) return contexto.periodo();
+        return PeriodoFrequenciaDTO.apurar(inicio, fim, Clock.fixed(contexto.geradoEm().atZone(ZONA_BR).toInstant(), ZONA_BR));
+    }
+
+    private ContextoFrequencia contextoFrequenciaApurado(ContextoFrequencia contexto, PeriodoFrequenciaDTO periodo,
+            Collection<Long> contratoIds, Long lotacaoId, Long jornadaId) {
+        if ((contratoIds != null && !contratoIds.isEmpty()) || lotacaoId != null || jornadaId != null) {
+            // Revalida o recorte no executor, inclusive em emissão sem linhas.
+            var atual = criarContextoFrequencia(contratoIds, lotacaoId, jornadaId);
+            String rotulo = frequenciaServico.rotuloContratosSelecionados(
+                    contratoIds, periodo.inicio(), periodo.fim(), periodo.dataCorte());
+            contexto = new ContextoFrequencia(atual.lotacao(), atual.turno(), rotulo,
+                    contexto.geradoEm(), contexto.aviso(), contexto.periodo());
+        }
+        if (periodo.semDiasConcluidos()) {
+            frequenciaServico.validarEscopoFrequenciaSemDias(contratoIds);
+            return contexto.comAviso(AvisoRevisaoRelatorioDTO.definitivo());
+        }
+        return contexto.comAviso(pendencias.avisoRelatorio(
+                periodo.inicio(), periodo.dataCorte(), contratoIds, lotacaoId, jornadaId));
+    }
+
+    private static String textoPeriodoFrequencia(PeriodoFrequenciaDTO periodo) {
+        String intervaloSolicitado = DATA_BR.format(periodo.inicio()) + " a " + DATA_BR.format(periodo.fim());
+        String corte = periodo.semDiasConcluidos() ? "nenhum dia concluído" : DATA_BR.format(periodo.dataCorte());
+        String condicao = periodo.semDiasConcluidos() ? "Parcial, sem base"
+                : periodo.periodoParcial() ? "Parcial" : "Integral";
+        return "Período solicitado: " + intervaloSolicitado
+                + " | Corte efetivo (Brasília): " + corte + " | " + condicao;
     }
 
     public Path prepararAbsenteismoXlsx(
@@ -309,8 +391,9 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         return armazenamentoTemporario.gerarArquivoConcluido(
                 "absenteismo-" + inicio + "-" + fim, ".xlsx",
                 arquivo -> gerarAbsenteismoXlsxNoArquivo(
-                        arquivo, inicio, fim, contratoIds, lotacaoId, jornadaId,
-                        meta, limiteDisrupcao, contextoFinal, progressoSeguro(progresso)));
+                        arquivo, inicio, fim, meta, limiteDisrupcao, contextoFinal, progressoSeguro(progresso),
+                        lote -> frequenciaServico.processarAbsenteismoEmLotes(
+                                contextoFinal.periodo(), contratoIds, lotacaoId, jornadaId, LOTE, lote), false));
     }
 
     public Path prepararAbsenteismoPdf(
@@ -321,8 +404,9 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         return armazenamentoTemporario.gerarArquivoConcluido(
                 "absenteismo-" + inicio + "-" + fim, ".pdf",
                 arquivo -> gerarAbsenteismoPdfNoArquivo(
-                        arquivo, inicio, fim, contratoIds, lotacaoId, jornadaId,
-                        meta, limiteDisrupcao, contextoFinal, progressoSeguro(progresso)));
+                        arquivo, inicio, fim, meta, limiteDisrupcao, contextoFinal, progressoSeguro(progresso),
+                        lote -> frequenciaServico.processarAbsenteismoEmLotes(
+                                contextoFinal.periodo(), contratoIds, lotacaoId, jornadaId, LOTE, lote)));
     }
 
     private ContextoAbsenteismo contextoApurado(LocalDate inicio, LocalDate fim, Collection<Long> contratos,
@@ -333,6 +417,12 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                 Clock.fixed(base.geradoEm().atZone(ZONA_BR).toInstant(), ZONA_BR)) : base.periodo();
         if (!periodo.inicio().equals(inicio) || !periodo.fim().equals(fim)) {
             throw new IllegalArgumentException("Competência da exportação diferente da apuração solicitada.");
+        }
+        if (contratos != null && !contratos.isEmpty()) {
+            var atual = criarContextoAbsenteismo(contratos, lotacao, jornada);
+            String rotulo = frequenciaServico.rotuloContratosSelecionados(contratos, inicio, fim, periodo.dataCorte());
+            base = new ContextoAbsenteismo(atual.lotacao(), atual.turno(), rotulo, base.geradoEm(), base.aviso(),
+                    base.periodo(), base.rotuloContratosCompleto(), base.identidadeTemporal());
         }
         var aviso = periodo.temDiasApurados() ? pendencias.avisoRelatorio(
                 inicio, periodo.dataCorte(), contratos, lotacao, jornada) : AvisoRevisaoRelatorioDTO.definitivo();
@@ -430,32 +520,33 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         }
     }
 
-    private void gerarFrequenciaXlsxNoArquivo(OutputStream output, LocalDate inicio, LocalDate fim,
-                                       Collection<Long> contratoIds, Long lotacaoId, Long jornadaId,
-                                       ContextoFrequencia contexto, LongConsumer progresso) throws IOException {
-        List<LocalDate> dias = inicio.datesUntil(fim.plusDays(1)).toList();
+    private void gerarFrequenciaXlsxNoArquivo(OutputStream output, PeriodoFrequenciaDTO periodo,
+            ContextoFrequencia contexto, LongConsumer progresso,
+            ToLongFunction<Consumer<List<RelatorioFrequenciaConsolidadoDTO.Linha>>> fonte) throws IOException {
+        LocalDate inicio = periodo.inicio(), fim = periodo.fimDaResposta();
+        List<LocalDate> dias = periodo.semDiasConcluidos() ? List.of() : inicio.datesUntil(fim.plusDays(1)).toList();
         List<Double> larguras = new ArrayList<>();
-        larguras.add(34d); larguras.add(24d); larguras.add(24d); larguras.add(20d);
+        larguras.addAll(List.of(34d, 24d, 24d, 20d, 24d, 28d));
         dias.forEach(ignorado -> larguras.add(6d));
         for (int i = 0; i < 10; i++) larguras.add(i >= 6 ? 13d : 8d);
 
-        int totalColunas = 4 + dias.size() + 10;
+        int totalColunas = COLUNAS_IDENTIFICACAO_FREQUENCIA_XLSX + dias.size() + COLUNAS_TOTAIS_FREQUENCIA.size();
         String ultimaColuna = XlsxStreamingWriter.columnName(totalColunas);
         AtomicLong linhas = new AtomicLong();
         TotaisExportacao totais = new TotaisExportacao();
         try (XlsxStreamingWriter xlsx = new XlsxStreamingWriter(
-                output, "Frequencia " + inicio + " a " + fim, 5, 5, larguras)) {
-            // Não mesclamos o cabeçalho: cada célula recebe o estilo da faixa. Isso
-            // preserva a aparência em Excel e visualizadores compatíveis e evita
-            // diferenças de renderização de células mescladas em arquivos enormes.
+                output, "Frequencia " + inicio + " a " + fim, 5, COLUNAS_IDENTIFICACAO_FREQUENCIA_XLSX, larguras)) {
+            String fimIdentificacao = XlsxStreamingWriter.columnName(COLUNAS_IDENTIFICACAO_FREQUENCIA_XLSX);
             xlsx.writeRow(linhaFaixaXlsx(totalColunas,
-                    "Relatório Consolidado de Frequência - " + DATA_BR.format(inicio) + " a " + DATA_BR.format(fim),
+                    "Relatório Consolidado de Frequência - " + textoPeriodoFrequencia(periodo),
                     XlsxStreamingWriter.STYLE_FREQ_TITLE), 28d);
+            xlsx.mergeCells("A1:" + fimIdentificacao + "1");
             xlsx.writeRow(linhaFaixaXlsx(totalColunas,
                     "Lotação: " + contexto.lotacao() + " | Turno: " + contexto.turno()
                             + " | Contratos: " + contexto.contratos()
                             + " | Gerado em " + DATA_HORA_BR.format(contexto.geradoEm()),
-                    XlsxStreamingWriter.STYLE_FREQ_FILTER), 22d);
+                    XlsxStreamingWriter.STYLE_FREQ_FILTER), alturaIdentidade(contexto.contratos(), 115, 22d));
+            xlsx.mergeCells("A2:" + fimIdentificacao + "2");
             xlsx.writeRow(linhaFaixaXlsx(totalColunas,
                     "Regra noturna urbana: 22h-05h; 52min30s = 1 hora noturna. H.REAL representa tempo físico; H.NOT e H.PAG consideram a redução noturna.",
                     XlsxStreamingWriter.STYLE_FREQ_NOTE), 23d);
@@ -467,30 +558,33 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             cabecalho.add(Cell.text("CARGO", XlsxStreamingWriter.STYLE_FREQ_HEADER_LEFT));
             cabecalho.add(Cell.text("LOTAÇÃO", XlsxStreamingWriter.STYLE_FREQ_HEADER_LEFT));
             cabecalho.add(Cell.text("TURNO", XlsxStreamingWriter.STYLE_FREQ_HEADER_LEFT));
+            cabecalho.add(Cell.text("CONTRATO", XlsxStreamingWriter.STYLE_FREQ_HEADER_LEFT));
+            cabecalho.add(Cell.text("VÍNCULO", XlsxStreamingWriter.STYLE_FREQ_HEADER_LEFT));
             dias.forEach(data -> cabecalho.add(Cell.text(
-                    data.format(DateTimeFormatter.ofPattern("dd/MM")),
+                    data.format(DIA_MES),
                     ehFimDeSemana(data) ? XlsxStreamingWriter.STYLE_FREQ_HEADER_WEEKEND : XlsxStreamingWriter.STYLE_HEADER)));
-            for (String titulo : List.of("P", "PP", "F", "AT", "D", "RT", "H.REAL", "H.NOT", "H.PAG", "H.PAG DEC")) {
+            for (String titulo : COLUNAS_TOTAIS_FREQUENCIA) {
                 cabecalho.add(Cell.text(titulo, XlsxStreamingWriter.STYLE_HEADER));
             }
             xlsx.writeRow(cabecalho, 26d);
 
             try {
-                frequenciaServico.processarFrequenciaEmLotes(
-                        inicio, fim, contratoIds, lotacaoId, jornadaId, LOTE, lote -> {
-                            for (RelatorioFrequenciaConsolidadoDTO.Linha linha : lote) {
-                                try {
-                                    boolean zebra = (linhas.get() & 1L) == 1L;
-                                    xlsx.writeRow(linhaFrequenciaXlsx(linha, dias, zebra), 20d);
-                                    linhas.incrementAndGet();
-                                    totais.somar(linha);
-                                } catch (IOException e) {
-                                    throw new UncheckedIOException(e);
-                                }
-                            }
-                            persistirLoteXlsx(xlsx);
-                            progresso.accept(lote.size());
-                        });
+                fonte.applyAsLong(lote -> {
+                    for (RelatorioFrequenciaConsolidadoDTO.Linha linha : lote) {
+                        try {
+                            boolean zebra = (linhas.get() & 1L) == 1L;
+                            var celulas = linhaFrequenciaXlsx(linha, dias, zebra);
+                            if (linha.identidadeContratoDocumento() == null) xlsx.writeRow(celulas);
+                            else xlsx.writeRow(celulas, alturaIdentidade(linha.identidadeContratoDocumento(), 24, 21d));
+                            linhas.incrementAndGet();
+                            totais.somar(linha);
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    }
+                    persistirLoteXlsx(xlsx);
+                    progresso.accept(lote.size());
+                });
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             }
@@ -498,9 +592,9 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             int ultimaLinhaDados = xlsx.currentRow();
             List<Cell> total = new ArrayList<>();
             total.add(Cell.text("TOTAL GERAL - " + linhas.get() + " alocação(ões)", XlsxStreamingWriter.STYLE_TOTAL));
-            total.add(Cell.text("", XlsxStreamingWriter.STYLE_TOTAL));
-            total.add(Cell.text("", XlsxStreamingWriter.STYLE_TOTAL));
-            total.add(Cell.text("", XlsxStreamingWriter.STYLE_TOTAL));
+            for (int i = 1; i < COLUNAS_IDENTIFICACAO_FREQUENCIA_XLSX; i++) {
+                total.add(Cell.text("", XlsxStreamingWriter.STYLE_TOTAL));
+            }
             dias.forEach(ignorado -> total.add(Cell.text("", XlsxStreamingWriter.STYLE_TOTAL)));
             total.add(Cell.number(totais.presencas, XlsxStreamingWriter.STYLE_STATUS_P));
             total.add(Cell.number(totais.parciais, XlsxStreamingWriter.STYLE_STATUS_PP));
@@ -541,12 +635,13 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
 
     private void gerarAbsenteismoXlsxNoArquivo(
             OutputStream output, LocalDate inicio, LocalDate fim,
-            Collection<Long> contratoIds, Long lotacaoId, Long jornadaId,
-            double meta, double limiteDisrupcao, ContextoAbsenteismo contexto,
-            LongConsumer progresso
+            double meta, double limiteDisrupcao, ContextoAbsenteismo contexto, LongConsumer progresso,
+            ToLongFunction<Consumer<List<RelatorioAbsenteismoDTO>>> fonte, boolean emissaoSemLinhas
     ) throws IOException {
-        final int totalColunas = 12;
-        List<Double> larguras = List.of(34d, 24d, 26d, 22d, 14d, 11d, 12d, 13d, 12d, 13d, 16d, 24d);
+        final int totalColunas = contexto.identidadeTemporal() ? 13 : 12;
+        boolean faixaContratosCompleta = contexto.identidadeTemporal() || emissaoSemLinhas;
+        List<Double> larguras = new ArrayList<>(List.of(34d, 24d, 26d, 22d, 14d, 11d, 12d, 13d, 12d, 13d, 16d, 24d));
+        if (contexto.identidadeTemporal()) larguras.add(42d);
         AtomicLong linhas = new AtomicLong();
         TotaisAbsenteismo totais = new TotaisAbsenteismo();
 
@@ -560,7 +655,11 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                     "Lotação: " + contexto.lotacao() + " | Turno: " + contexto.turno()
                             + " | Contratos: " + contexto.contratos()
                             + " | Gerado em " + DATA_HORA_BR.format(contexto.geradoEm()),
-                    XlsxStreamingWriter.STYLE_FREQ_FILTER), 22d);
+                    XlsxStreamingWriter.STYLE_FREQ_FILTER),
+                    faixaContratosCompleta ? alturaIdentidade(contexto.contratos(), 165, 22d) : 22d);
+            if (faixaContratosCompleta) {
+                xlsx.mergeCells("A2:" + XlsxStreamingWriter.columnName(totalColunas) + "2");
+            }
             xlsx.writeRow(linhaFaixaXlsx(totalColunas,
                     String.format(Locale.forLanguageTag("pt-BR"),
                             "Meta de absenteísmo: %.2f%% | Limite do índice de disrupção: %.0f | Taxa = (faltas + atestados) / dias previstos de trabalho.",
@@ -570,7 +669,7 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                     XlsxStreamingWriter.STYLE_FREQ_NOTE), 23d);
 
             faixaAbsenteismoXlsx(xlsx, totalColunas, textoPeriodo(contexto.periodo()));
-            xlsx.writeRow(List.of(
+            var cabecalho = new ArrayList<>(List.of(
                     Cell.text("COLABORADOR", XlsxStreamingWriter.STYLE_FREQ_HEADER_LEFT),
                     Cell.text("CARGO", XlsxStreamingWriter.STYLE_FREQ_HEADER_LEFT),
                     Cell.text("LOTAÇÃO", XlsxStreamingWriter.STYLE_FREQ_HEADER_LEFT),
@@ -583,31 +682,38 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                     Cell.text("TAXA (%)", XlsxStreamingWriter.STYLE_HEADER),
                     Cell.text("ÍNDICE DISRUPÇÃO", XlsxStreamingWriter.STYLE_HEADER),
                     Cell.text("CLASSIFICAÇÃO", XlsxStreamingWriter.STYLE_HEADER)
-            ), 27d);
+            ));
+            if (contexto.identidadeTemporal()) cabecalho.add(Cell.text("CONTRATO", XlsxStreamingWriter.STYLE_HEADER));
+            xlsx.writeRow(cabecalho, 27d);
 
             long colaboradores;
             try {
-                colaboradores = frequenciaServico.processarAbsenteismoEmLotes(
-                        contexto.periodo(), contratoIds, lotacaoId, jornadaId, LOTE, lote -> {
-                            for (RelatorioAbsenteismoDTO item : lote) {
-                                try {
-                                    boolean zebra = (linhas.get() & 1L) == 1L;
-                                    xlsx.writeRow(linhaAbsenteismoXlsx(item, meta, limiteDisrupcao, zebra), 21d);
-                                    linhas.incrementAndGet();
-                                    totais.somar(item);
-                                } catch (IOException e) {
-                                    throw new UncheckedIOException(e);
-                                }
+                colaboradores = fonte.applyAsLong(lote -> {
+                    for (RelatorioAbsenteismoDTO item : lote) {
+                        try {
+                            boolean zebra = (linhas.get() & 1L) == 1L;
+                            var celulas = linhaAbsenteismoXlsx(item, meta, limiteDisrupcao, zebra);
+                            if (contexto.identidadeTemporal()) {
+                                celulas = new ArrayList<>(celulas);
+                                celulas.add(Cell.text(texto(item.identidadeContratoDocumento()), zebra
+                                        ? XlsxStreamingWriter.STYLE_FREQ_BODY_ZEBRA : XlsxStreamingWriter.STYLE_FREQ_BODY));
                             }
-                            persistirLoteXlsx(xlsx);
-                            progresso.accept(lote.size());
-                        });
+                            xlsx.writeRow(celulas, alturaIdentidade(item.identidadeContratoDocumento(), 42, 21d));
+                            linhas.incrementAndGet();
+                            totais.somar(item);
+                        } catch (IOException e) {
+                            throw new UncheckedIOException(e);
+                        }
+                    }
+                    persistirLoteXlsx(xlsx);
+                    progresso.accept(lote.size());
+                });
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             }
 
             int ultimaLinhaDados = xlsx.currentRow();
-            double taxaGeral = totais.taxaGeral();
+            Double taxaGeral = totais.taxaGeral();
             xlsx.writeRow(List.of(
                     Cell.text("TOTAL GERAL - " + linhas.get() + " alocação(ões)", XlsxStreamingWriter.STYLE_TOTAL),
                     Cell.text("", XlsxStreamingWriter.STYLE_TOTAL),
@@ -618,10 +724,10 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                     Cell.number(totais.atestados, XlsxStreamingWriter.STYLE_STATUS_AT),
                     Cell.number(totais.dsrPerdido, XlsxStreamingWriter.STYLE_STATUS_DP),
                     Cell.number(totais.episodios, XlsxStreamingWriter.STYLE_TOTAL),
-                    totais.diasPrevistos == 0 ? Cell.text("Sem base", XlsxStreamingWriter.STYLE_TOTAL)
+                    taxaGeral == null ? Cell.text("Sem base", XlsxStreamingWriter.STYLE_TOTAL)
                             : Cell.number(taxaGeral, estiloTaxaAbsenteismoXlsx(taxaGeral, meta)),
                     Cell.text("-", XlsxStreamingWriter.STYLE_TOTAL),
-                    totais.diasPrevistos == 0 ? Cell.text("Sem base", XlsxStreamingWriter.STYLE_TOTAL)
+                    taxaGeral == null ? Cell.text("Sem base", XlsxStreamingWriter.STYLE_TOTAL)
                             : Cell.text(classificar(taxaGeral, meta, 0, limiteDisrupcao),
                                     estiloClassificacaoAbsenteismoXlsx(taxaGeral, meta, 0, limiteDisrupcao))
             ), 23d);
@@ -630,7 +736,7 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             faixaAbsenteismoXlsx(xlsx, totalColunas, "Colaboradores distintos: " + colaboradores + " | Alocações: " + linhas.get());
             faixaAbsenteismoXlsx(xlsx, totalColunas, CRITERIO_COBERTURA);
             adicionarLegendaAbsenteismoXlsx(xlsx, totalColunas, meta, limiteDisrupcao);
-            xlsx.finish("A6:L" + Math.max(6, ultimaLinhaDados));
+            xlsx.finish("A6:" + XlsxStreamingWriter.columnName(totalColunas) + Math.max(6, ultimaLinhaDados));
         }
     }
 
@@ -640,32 +746,33 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         xlsx.mergeCells("A" + n + ":" + XlsxStreamingWriter.columnName(colunas) + n);
     }
 
-    private void gerarFrequenciaPdfNoArquivo(OutputStream output, LocalDate inicio, LocalDate fim,
-                                      Collection<Long> contratoIds, Long lotacaoId, Long jornadaId,
-                                      ContextoFrequencia contexto, LongConsumer progresso) throws IOException {
-        List<LocalDate> dias = inicio.datesUntil(fim.plusDays(1)).toList();
-        Rectangle pagina = dias.size() > 18 ? PageSize.A3.rotate() : PageSize.A4.rotate();
+    private void gerarFrequenciaPdfNoArquivo(OutputStream output, PeriodoFrequenciaDTO periodo,
+            ContextoFrequencia contexto, LongConsumer progresso,
+            ToLongFunction<Consumer<List<RelatorioFrequenciaConsolidadoDTO.Linha>>> fonte) throws IOException {
+        LocalDate inicio = periodo.inicio(), fim = periodo.fimDaResposta();
+        List<LocalDate> dias = periodo.semDiasConcluidos() ? List.of() : inicio.datesUntil(fim.plusDays(1)).toList();
+        Rectangle pagina = dias.size() > 7 ? PageSize.A3.rotate() : PageSize.A4.rotate();
         Document documento = new Document(pagina, 18, 18, 86, 40);
         try {
             PdfWriter writer = PdfWriter.getInstance(documento, output);
             writer.setCloseStream(false);
-            writer.setPageEvent(new EventoPaginaFrequenciaPdf(inicio, fim, contexto));
+            writer.setPageEvent(new EventoPaginaFrequenciaPdf(periodo, contexto));
             documento.addTitle("Relatório Consolidado de Frequência");
             documento.addSubject("Frequência consolidada por colaborador, lotação e turno");
             documento.addAuthor("SGT-GTRAT");
             documento.addCreator("SGT-GTRAT");
             documento.open();
             adicionarAvisoRevisaoPdf(documento, contexto.aviso());
+            adicionarIdentificacaoCompletaPdf(documento, contexto.contratos(), 45);
 
             AtomicLong sequencia = new AtomicLong();
             TotaisExportacao totais = new TotaisExportacao();
             try {
-                frequenciaServico.processarFrequenciaEmLotes(
-                        inicio, fim, contratoIds, lotacaoId, jornadaId, LOTE, lote -> {
-                            escreverFrequenciaPdf(documento, lote, dias, sequencia, totais);
-                            persistirLotePdf(output);
-                            progresso.accept(lote.size());
-                        });
+                fonte.applyAsLong(lote -> {
+                    escreverFrequenciaPdf(documento, lote, dias, sequencia, totais);
+                    persistirLotePdf(output);
+                    progresso.accept(lote.size());
+                });
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             }
@@ -684,11 +791,18 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         }
     }
 
+    private void adicionarIdentificacaoCompletaPdf(Document documento, String rotulo, int limiteCabecalho)
+            throws DocumentException {
+        if (rotulo == null || rotulo.length() <= limiteCabecalho) return;
+        Paragraph contratos = new Paragraph("Contratos: " + rotulo, fonte(8f, Font.NORMAL, TEXTO));
+        contratos.setSpacingAfter(6f);
+        documento.add(contratos);
+    }
+
     private void gerarAbsenteismoPdfNoArquivo(
             OutputStream output, LocalDate inicio, LocalDate fim,
-            Collection<Long> contratoIds, Long lotacaoId, Long jornadaId,
-            double meta, double limiteDisrupcao, ContextoAbsenteismo contexto,
-            LongConsumer progresso
+            double meta, double limiteDisrupcao, ContextoAbsenteismo contexto, LongConsumer progresso,
+            ToLongFunction<Consumer<List<RelatorioAbsenteismoDTO>>> fonte
     ) throws IOException {
         Document documento = new Document(PageSize.A4.rotate(), 18, 18, 86, 40);
         try {
@@ -701,17 +815,19 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             documento.addCreator("SGT-GTRAT");
             documento.open();
             adicionarAvisoRevisaoPdf(documento, contexto.aviso());
+            if (contexto.rotuloContratosCompleto()) {
+                adicionarIdentificacaoCompletaPdf(documento, contexto.contratos(), LIMITE_CONTRATOS_ABSENTEISMO_PDF);
+            }
 
             AtomicLong sequencia = new AtomicLong();
             TotaisAbsenteismo totais = new TotaisAbsenteismo();
             long colaboradores;
             try {
-                colaboradores = frequenciaServico.processarAbsenteismoEmLotes(
-                        contexto.periodo(), contratoIds, lotacaoId, jornadaId, LOTE, lote -> {
-                            escreverAbsenteismoPdf(documento, lote, meta, limiteDisrupcao, sequencia, totais);
-                            persistirLotePdf(output);
-                            progresso.accept(lote.size());
-                        });
+                colaboradores = fonte.applyAsLong(lote -> {
+                    escreverAbsenteismoPdf(documento, lote, meta, limiteDisrupcao, sequencia, totais);
+                    persistirLotePdf(output);
+                    progresso.accept(lote.size());
+                });
             } catch (UncheckedIOException e) {
                 throw e.getCause();
             }
@@ -766,6 +882,9 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                 ? XlsxStreamingWriter.STYLE_FREQ_BODY_ZEBRA : XlsxStreamingWriter.STYLE_FREQ_BODY));
         cells.add(Cell.text(texto(linha.turno()), zebra
                 ? XlsxStreamingWriter.STYLE_FREQ_TURNO_ZEBRA : XlsxStreamingWriter.STYLE_FREQ_TURNO));
+        int estiloIdentificacao = zebra ? XlsxStreamingWriter.STYLE_FREQ_BODY_ZEBRA : XlsxStreamingWriter.STYLE_FREQ_BODY;
+        cells.add(Cell.text(identidadeFrequencia(linha), estiloIdentificacao));
+        cells.add(Cell.text(textoVinculos(linha), estiloIdentificacao));
         for (LocalDate data : dias) {
             RelatorioFrequenciaConsolidadoDTO.Dia dia = linha.diario().get(data.toString());
             String codigo = sigla(dia);
@@ -830,8 +949,19 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                 }
             }
             xlsx.writeRow(linha, 20d);
+            for (int coluna = 0; coluna < 3 && i + coluna < LEGENDA_FREQUENCIA.size(); coluna++) {
+                int primeiro = coluna * larguraBloco + 1;
+                int ultimo = coluna == 2 ? totalColunas : primeiro + larguraBloco - 1;
+                int numeroLinha = xlsx.currentRow();
+                xlsx.mergeCells(XlsxStreamingWriter.columnName(primeiro) + numeroLinha + ":"
+                        + XlsxStreamingWriter.columnName(ultimo) + numeroLinha);
+            }
         }
 
+        xlsx.writeRow(linhaFaixaXlsx(totalColunas,
+                "Vínculo: # identifica o vínculo cadastrado e Hist. # identifica o registro histórico legado.",
+                XlsxStreamingWriter.STYLE_LEGEND_NOTE), 21d);
+        xlsx.mergeCells("A" + xlsx.currentRow() + ":F" + xlsx.currentRow());
         xlsx.writeRow(linhaFaixaXlsx(totalColunas,
                 "H.REAL = tempo físico | H.NOT = horas noturnas reduzidas | H.PAG = total pagável | H.PAG DEC = total pagável em horas decimais",
                 XlsxStreamingWriter.STYLE_LEGEND_NOTE), 21d);
@@ -843,7 +973,7 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         int corpo = zebra ? XlsxStreamingWriter.STYLE_FREQ_BODY_ZEBRA : XlsxStreamingWriter.STYLE_FREQ_BODY;
         int corpoNegrito = zebra ? XlsxStreamingWriter.STYLE_FREQ_BODY_BOLD_ZEBRA : XlsxStreamingWriter.STYLE_FREQ_BODY_BOLD;
         int centro = zebra ? XlsxStreamingWriter.STYLE_FREQ_CENTER_ZEBRA : XlsxStreamingWriter.STYLE_FREQ_CENTER;
-        String classificacao = classificar(item.taxaIndividual(), meta, item.disrupcao(), limiteDisrupcao);
+        Double taxa = item.taxaIndividual();
 
         return List.of(
                 Cell.text(texto(item.nome()), corpoNegrito),
@@ -855,11 +985,12 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                 Cell.number(item.atestados(), item.atestados() > 0 ? XlsxStreamingWriter.STYLE_STATUS_AT : centro),
                 Cell.number(item.dsrPerdido(), item.dsrPerdido() > 0 ? XlsxStreamingWriter.STYLE_STATUS_DP : centro),
                 Cell.number(item.spells(), centro),
-                item.diasTrabalhaveis() == 0 ? Cell.text("Sem base", centro)
-                        : Cell.number(item.taxaIndividual(), estiloTaxaAbsenteismoXlsx(item.taxaIndividual(), meta)),
+                taxa == null ? Cell.text("Sem base", centro)
+                        : Cell.number(taxa, estiloTaxaAbsenteismoXlsx(taxa, meta)),
                 Cell.number(item.disrupcao(), estiloDisrupcaoAbsenteismoXlsx(item.disrupcao(), limiteDisrupcao)),
-                item.diasTrabalhaveis() == 0 ? Cell.text("Sem base", centro) : Cell.text(classificacao,
-                        estiloClassificacaoAbsenteismoXlsx(item.taxaIndividual(), meta, item.disrupcao(), limiteDisrupcao))
+                taxa == null ? Cell.text("Sem base", centro)
+                        : Cell.text(classificar(taxa, meta, item.disrupcao(), limiteDisrupcao),
+                                estiloClassificacaoAbsenteismoXlsx(taxa, meta, item.disrupcao(), limiteDisrupcao))
         );
     }
 
@@ -920,83 +1051,125 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
 
     private void escreverFrequenciaPdf(Document documento, List<RelatorioFrequenciaConsolidadoDTO.Linha> lote,
                                        List<LocalDate> dias, AtomicLong sequencia, TotaisExportacao totais) {
-        final int porTabela = 80;
-        for (int inicio = 0; inicio < lote.size(); inicio += porTabela) {
-            List<RelatorioFrequenciaConsolidadoDTO.Linha> bloco =
-                    lote.subList(inicio, Math.min(lote.size(), inicio + porTabela));
-            PdfPTable tabela = new PdfPTable(4 + dias.size() + 10);
-            tabela.setWidthPercentage(100);
-            tabela.setHeaderRows(1);
-            tabela.setSpacingAfter(5f);
-            try {
-                tabela.setWidths(largurasFrequenciaPdf(dias.size()));
-            } catch (DocumentException e) {
-                throw new IllegalStateException("Não foi possível configurar as larguras do PDF de frequência.", e);
-            }
-
-            adicionarCabecalhoFrequencia(tabela, "Colaborador", false);
-            adicionarCabecalhoFrequencia(tabela, "Cargo", false);
-            adicionarCabecalhoFrequencia(tabela, "Lotação", false);
-            adicionarCabecalhoFrequencia(tabela, "Turno", false);
-            dias.forEach(data -> adicionarCabecalhoFrequencia(
-                    tabela, data.format(DateTimeFormatter.ofPattern("dd/MM")), ehFimDeSemana(data)));
-            List.of("P", "PP", "F", "AT", "D", "RT", "H.REAL", "H.NOT", "H.PAG", "H.PAG DEC")
-                    .forEach(valor -> adicionarCabecalhoFrequencia(tabela, valor, false));
-
-            float fonteTexto = dias.size() > 18 ? 6.0f : 5.5f;
-            float fonteDia = dias.size() > 18 ? 5.5f : 5.0f;
-            for (RelatorioFrequenciaConsolidadoDTO.Linha linha : bloco) {
-                boolean zebra = (sequencia.getAndIncrement() & 1L) == 1L;
-                totais.somar(linha);
-                Color fundoLinha = zebra ? CINZA_ZEBRA : BRANCO;
-                adicionarCelulaPdf(tabela, texto(linha.nome()), fonteTexto, false, fundoLinha, new Color(15, 23, 42), true);
-                adicionarCelulaPdf(tabela, texto(linha.cargo()), fonteTexto, false, fundoLinha, TEXTO, false);
-                adicionarCelulaPdf(tabela, texto(linha.lotacao()), fonteTexto, false, fundoLinha, TEXTO, false);
-                adicionarCelulaPdf(tabela, texto(linha.turno()), fonteTexto, true, fundoLinha, AZUL, true);
-                dias.forEach(data -> adicionarStatusFrequenciaPdf(
-                        tabela, sigla(linha.diario().get(data.toString())), fonteDia, zebra));
-
-                RelatorioFrequenciaConsolidadoDTO.Totais t = linha.totais();
-                adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.presencas()), "P", fonteDia);
-                adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.presencasParciais()), "PP", fonteDia);
-                adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.faltas()), "F", fonteDia);
-                adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.atestados()), "AT", fonteDia);
-                adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.descansos()), "D", fonteDia);
-                adicionarResumoFrequenciaPdf(tabela, Integer.toString(contarStatus(linha, "RT")), "RT", fonteDia);
-                adicionarCelulaPdf(tabela, minutosParaDuracao(t.minutosFisicos()), fonteDia, true,
-                        new Color(254, 252, 232), new Color(133, 77, 14), true);
-                adicionarCelulaPdf(tabela, minutosParaDuracao(t.minutosNoturnosReduzidos()), fonteDia, true,
-                        new Color(239, 246, 255), new Color(29, 78, 216), true);
-                adicionarCelulaPdf(tabela, minutosParaDuracao(t.minutosPagaveis()), fonteDia, true,
-                        new Color(245, 243, 255), new Color(109, 40, 217), true);
-                adicionarCelulaPdf(tabela, String.format(Locale.ROOT, "%.2f", t.minutosPagaveis() / 60.0), fonteDia, true,
-                        DESCANSO_CLARO, DESCANSO_TEXTO, true);
-            }
-            try {
-                documento.add(tabela);
-            } catch (DocumentException e) {
-                throw new IllegalStateException(e);
+        int quantidadeBlocos = Math.ceilDiv(dias.size(), DIAS_POR_BLOCO_PDF);
+        for (int inicio = 0; inicio < lote.size(); inicio += ALOCACOES_POR_TABELA_PDF) {
+            List<RelatorioFrequenciaConsolidadoDTO.Linha> grupo =
+                    lote.subList(inicio, Math.min(lote.size(), inicio + ALOCACOES_POR_TABELA_PDF));
+            long primeiraLinha = sequencia.getAndAdd(grupo.size());
+            grupo.forEach(totais::somar);
+            for (int bloco = 0; bloco < quantidadeBlocos; bloco++) {
+                int primeiroDia = bloco * DIAS_POR_BLOCO_PDF;
+                List<LocalDate> datas = dias.subList(primeiroDia, Math.min(dias.size(), primeiroDia + DIAS_POR_BLOCO_PDF));
+                boolean incluirTotais = bloco == quantidadeBlocos - 1;
+                try {
+                    if (primeiraLinha > 0 || bloco > 0) documento.newPage();
+                    PdfPTable tabela = tabelaFrequenciaPdf(datas, bloco + 1, quantidadeBlocos, incluirTotais);
+                    for (int i = 0; i < grupo.size(); i++) {
+                        adicionarLinhaFrequenciaPdf(tabela, grupo.get(i), datas, ((primeiraLinha + i) & 1L) == 1L, incluirTotais);
+                    }
+                    documento.add(tabela);
+                } catch (DocumentException e) {
+                    throw new IllegalStateException("Falha ao escrever o bloco do PDF de frequência.", e);
+                }
             }
         }
     }
 
-    private float[] largurasFrequenciaPdf(int quantidadeDias) {
-        float[] larguras = new float[4 + quantidadeDias + 10];
-        larguras[0] = 5.8f;
-        larguras[1] = 4.4f;
-        larguras[2] = 4.8f;
-        larguras[3] = 3.5f;
-        for (int i = 0; i < quantidadeDias; i++) larguras[4 + i] = 1.25f;
-        int baseResumo = 4 + quantidadeDias;
-        for (int i = 0; i < 6; i++) larguras[baseResumo + i] = 1.35f;
-        for (int i = 6; i < 10; i++) larguras[baseResumo + i] = 1.85f;
+    private PdfPTable tabelaFrequenciaPdf(List<LocalDate> datas, int bloco, int quantidadeBlocos, boolean incluirTotais)
+            throws DocumentException {
+        float[] larguras = largurasFrequenciaPdf(datas.size(), incluirTotais);
+        PdfPTable tabela = new PdfPTable(larguras.length);
+        tabela.setWidthPercentage(100);
+        tabela.setWidths(larguras);
+        tabela.setHeaderRows(2);
+        tabela.setSpacingAfter(5f);
+
+        String legenda = "Bloco " + bloco + "/" + quantidadeBlocos + " · "
+                + DATA_BR.format(datas.getFirst()) + " a " + DATA_BR.format(datas.getLast())
+                + (incluirTotais ? " · Totais do período por alocação" : "");
+        PdfPCell faixa = new PdfPCell(new Phrase(legenda, fonte(9, Font.BOLD, AZUL)));
+        faixa.setColspan(larguras.length);
+        faixa.setPadding(5);
+        faixa.setBackgroundColor(CINZA);
+        faixa.setBorderColor(BORDA);
+        tabela.addCell(faixa);
+
+        List.of("Colaborador", "Cargo", "Lotação", "Turno")
+                .forEach(valor -> adicionarCabecalhoFrequencia(tabela, valor, false));
+        datas.forEach(data -> adicionarCabecalhoFrequencia(tabela, data.format(DIA_MES), ehFimDeSemana(data)));
+        if (incluirTotais) COLUNAS_TOTAIS_FREQUENCIA.forEach(valor -> adicionarCabecalhoFrequencia(tabela, valor, false));
+        return tabela;
+    }
+
+    private void adicionarLinhaFrequenciaPdf(PdfPTable tabela, RelatorioFrequenciaConsolidadoDTO.Linha linha,
+            List<LocalDate> datas, boolean zebra, boolean incluirTotais) {
+        Color fundo = zebra ? CINZA_ZEBRA : BRANCO;
+        Paragraph identificacao = new Paragraph(10f);
+        identificacao.add(new Phrase(texto(linha.nome()), fonte(9f, Font.BOLD, TEXTO)));
+        identificacao.add(new Phrase("\nContrato " + identidadeFrequencia(linha) + "\nVínculo " + textoVinculos(linha),
+                fonte(8f, Font.NORMAL, TEXTO)));
+        PdfPCell celula = new PdfPCell(identificacao);
+        celula.setBackgroundColor(fundo);
+        celula.setBorderColor(BORDA);
+        celula.setPadding(2.2f);
+        celula.setVerticalAlignment(Element.ALIGN_MIDDLE);
+        tabela.addCell(celula);
+        adicionarCelulaPdf(tabela, texto(linha.cargo()), 9, false, fundo, TEXTO, false);
+        adicionarCelulaPdf(tabela, texto(linha.lotacao()), 9, false, fundo, TEXTO, false);
+        adicionarCelulaPdf(tabela, texto(linha.turno()), 9, false, fundo, AZUL, false);
+        datas.forEach(data -> adicionarStatusFrequenciaPdf(
+                tabela, sigla(linha.diario().get(data.toString())), 8, zebra));
+        if (!incluirTotais) return;
+
+        var t = linha.totais();
+        adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.presencas()), "P", 8);
+        adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.presencasParciais()), "PP", 8);
+        adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.faltas()), "F", 8);
+        adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.atestados()), "AT", 8);
+        adicionarResumoFrequenciaPdf(tabela, Integer.toString(t.descansos()), "D", 8);
+        adicionarResumoFrequenciaPdf(tabela, Integer.toString(contarStatus(linha, "RT")), "RT", 8);
+        adicionarCelulaPdf(tabela, minutosParaDuracao(t.minutosFisicos()), 8, true,
+                new Color(254, 252, 232), new Color(133, 77, 14), true);
+        adicionarCelulaPdf(tabela, minutosParaDuracao(t.minutosNoturnosReduzidos()), 8, true,
+                new Color(239, 246, 255), new Color(29, 78, 216), true);
+        adicionarCelulaPdf(tabela, minutosParaDuracao(t.minutosPagaveis()), 8, true,
+                new Color(245, 243, 255), new Color(109, 40, 217), true);
+        adicionarCelulaPdf(tabela, String.format(Locale.ROOT, "%.2f", t.minutosPagaveis() / 60.0), 8, true,
+                DESCANSO_CLARO, DESCANSO_TEXTO, true);
+    }
+
+    private String identidadeFrequencia(RelatorioFrequenciaConsolidadoDTO.Linha linha) {
+        return texto(linha.identidadeContratoDocumento() == null ? linha.contrato() : linha.identidadeContratoDocumento());
+    }
+
+    private double alturaIdentidade(String rotulo, int largura, double minima) {
+        int linhas = rotulo == null ? 1 : Math.ceilDiv(rotulo.length(), largura);
+        return Math.min(390d, Math.max(minima, linhas * 14d + 5d));
+    }
+
+    private String textoVinculos(RelatorioFrequenciaConsolidadoDTO.Linha linha) {
+        return linha.vinculosDocumento() == null || linha.vinculosDocumento().isEmpty()
+                ? "-" : String.join(", ", linha.vinculosDocumento());
+    }
+
+    private float[] largurasFrequenciaPdf(int quantidadeDias, boolean incluirTotais) {
+        float[] larguras = new float[4 + quantidadeDias + (incluirTotais ? COLUNAS_TOTAIS_FREQUENCIA.size() : 0)];
+        larguras[0] = 140;
+        larguras[1] = 80;
+        larguras[2] = 75;
+        larguras[3] = 60;
+        java.util.Arrays.fill(larguras, 4, 4 + quantidadeDias, 27);
+        if (incluirTotais) {
+            float[] resumo = {20, 20, 20, 20, 20, 20, 33, 33, 35, 51};
+            System.arraycopy(resumo, 0, larguras, 4 + quantidadeDias, resumo.length);
+        }
         return larguras;
     }
 
     private void adicionarCabecalhoFrequencia(PdfPTable tabela, String valor, boolean fimDeSemana) {
         Color fundo = fimDeSemana ? AZUL_FIM_SEMANA : AZUL;
         Color texto = fimDeSemana ? new Color(255, 229, 107) : BRANCO;
-        PdfPCell cell = new PdfPCell(new Paragraph(valor, fonte(5.4f, Font.BOLD, texto)));
+        PdfPCell cell = new PdfPCell(new Paragraph(valor, fonte(8, Font.BOLD, texto)));
         cell.setBackgroundColor(fundo);
         cell.setBorderColor(AZUL_ESCURO);
         cell.setPadding(2.4f);
@@ -1048,7 +1221,8 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         documento.add(titulo);
 
         Paragraph criterio = new Paragraph(
-                "H.REAL: tempo físico | H.NOT: horas noturnas reduzidas | H.PAG: total pagável | H.PAG DEC: total em horas decimais",
+                "Vínculo: # identifica o vínculo cadastrado e Hist. # identifica o registro histórico legado.\n"
+                        + "H.REAL: tempo físico | H.NOT: horas noturnas reduzidas | H.PAG: total pagável | H.PAG DEC: total em horas decimais",
                 fonte(7.5f, Font.NORMAL, TEXTO_SUAVE));
         criterio.setSpacingAfter(7f);
         documento.add(criterio);
@@ -1139,7 +1313,11 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                 Color fundoLinha = zebra ? CINZA_ZEBRA : BRANCO;
                 totais.somar(item);
 
-                adicionarCelulaPdf(tabela, texto(item.nome()), 6.2f, false, fundoLinha,
+                String pessoa = texto(item.nome());
+                if (item.identidadeContratoDocumento() != null) {
+                    pessoa += "\nContrato " + item.identidadeContratoDocumento();
+                }
+                adicionarCelulaPdf(tabela, pessoa, 6.2f, false, fundoLinha,
                         new Color(15, 23, 42), true);
                 adicionarCelulaPdf(tabela, texto(item.cargo()), 6.0f, false, fundoLinha, TEXTO, false);
                 adicionarCelulaPdf(tabela, texto(item.lotacao()), 6.0f, false, fundoLinha, TEXTO, false);
@@ -1165,14 +1343,14 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                 adicionarCelulaPdf(tabela, item.spells() == 0 ? "-" : Integer.toString(item.spells()), 6.2f, true,
                         fundoLinha, TEXTO, item.spells() > 0);
 
-                if (item.diasTrabalhaveis() == 0) {
+                Double taxa = item.taxaIndividual();
+                if (taxa == null) {
                     adicionarCelulaPdf(tabela, "Sem base", 6.2f, true, fundoLinha, TEXTO, false);
-                } else adicionarTaxaAbsenteismoPdf(tabela, item.taxaIndividual(), meta);
+                } else adicionarTaxaAbsenteismoPdf(tabela, taxa, meta);
                 adicionarDisrupcaoAbsenteismoPdf(tabela, item.disrupcao(), limiteDisrupcao);
-                if (item.diasTrabalhaveis() == 0) {
+                if (taxa == null) {
                     adicionarCelulaPdf(tabela, "Sem base", 6.2f, true, fundoLinha, TEXTO, false);
-                } else adicionarClassificacaoAbsenteismoPdf(
-                        tabela, item.taxaIndividual(), meta, item.disrupcao(), limiteDisrupcao);
+                } else adicionarClassificacaoAbsenteismoPdf(tabela, taxa, meta, item.disrupcao(), limiteDisrupcao);
             }
             try {
                 documento.add(tabela);
@@ -1227,7 +1405,7 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
     private void adicionarResumoAbsenteismoPdf(
             Document documento, long totalColaboradores, TotaisAbsenteismo totais, double meta
     ) throws DocumentException {
-        double taxaGeral = totais.taxaGeral();
+        Double taxaGeral = totais.taxaGeral();
         Paragraph titulo = new Paragraph("Resumo do período", fonte(10.5f, Font.BOLD, AZUL));
         titulo.setSpacingBefore(5f);
         titulo.setSpacingAfter(5f);
@@ -1241,11 +1419,14 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         adicionarResumoAbsenteismoCelula(resumo, "Faltas", Long.toString(totais.faltas), VERMELHO_CLARO, VERMELHO_TEXTO);
         adicionarResumoAbsenteismoCelula(resumo, "Atestados", Long.toString(totais.atestados), AZUL_CLARO, AZUL_TEXTO);
         adicionarResumoAbsenteismoCelula(resumo, "DSR perdido", Long.toString(totais.dsrPerdido), LARANJA_CLARO, LARANJA_TEXTO);
-        Color fundoTaxa = taxaGeral <= meta ? VERDE_CLARO : taxaGeral <= meta * 2.0 ? AMBAR_CLARO : VERMELHO_CLARO;
-        Color textoTaxa = taxaGeral <= meta ? VERDE_TEXTO : taxaGeral <= meta * 2.0 ? AMBAR_TEXTO : VERMELHO_TEXTO;
-        adicionarResumoAbsenteismoCelula(resumo, "Taxa geral", totais.diasPrevistos == 0 ? "Sem base"
-                : String.format(Locale.forLanguageTag("pt-BR"), "%.2f%%", taxaGeral),
-                totais.diasPrevistos == 0 ? CINZA_ZEBRA : fundoTaxa, totais.diasPrevistos == 0 ? TEXTO : textoTaxa);
+        if (taxaGeral == null) {
+            adicionarResumoAbsenteismoCelula(resumo, "Taxa geral", "Sem base", CINZA_ZEBRA, TEXTO);
+        } else {
+            Color fundoTaxa = taxaGeral <= meta ? VERDE_CLARO : taxaGeral <= meta * 2.0 ? AMBAR_CLARO : VERMELHO_CLARO;
+            Color textoTaxa = taxaGeral <= meta ? VERDE_TEXTO : taxaGeral <= meta * 2.0 ? AMBAR_TEXTO : VERMELHO_TEXTO;
+            adicionarResumoAbsenteismoCelula(resumo, "Taxa geral",
+                    String.format(Locale.forLanguageTag("pt-BR"), "%.2f%%", taxaGeral), fundoTaxa, textoTaxa);
+        }
         documento.add(resumo);
     }
 
@@ -1393,8 +1574,10 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
     }
 
     private String sigla(RelatorioFrequenciaConsolidadoDTO.Dia dia) {
-        if (dia == null || dia.status() == null || "SEM_LANCAMENTO".equalsIgnoreCase(dia.status())) return "-";
+        if (dia == null) return "NA";
+        if (dia.status() == null) return "?";
         return switch (dia.status().toUpperCase(Locale.ROOT)) {
+            case "SEM_LANCAMENTO" -> "SL";
             case "PRESENCA", "TR" -> "P";
             case "FALTA" -> "F";
             case "PRESENCA_PARCIAL" -> "PP";
@@ -1447,16 +1630,23 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             String turno,
             String contratos,
             LocalDateTime geradoEm,
-            AvisoRevisaoRelatorioDTO aviso
+            AvisoRevisaoRelatorioDTO aviso,
+            PeriodoFrequenciaDTO periodo
     ) {
         public ContextoFrequencia(String lotacao, String turno, String contratos, LocalDateTime geradoEm) {
-            this(lotacao, turno, contratos, geradoEm, AvisoRevisaoRelatorioDTO.definitivo());
+            this(lotacao, turno, contratos, geradoEm, AvisoRevisaoRelatorioDTO.definitivo(), null);
         }
         public ContextoFrequencia comAviso(AvisoRevisaoRelatorioDTO novoAviso) {
             return new ContextoFrequencia(lotacao, turno, contratos, geradoEm,
-                    novoAviso == null ? AvisoRevisaoRelatorioDTO.definitivo() : novoAviso);
+                    novoAviso == null ? AvisoRevisaoRelatorioDTO.definitivo() : novoAviso, periodo);
+        }
+        public ContextoFrequencia comPeriodo(PeriodoFrequenciaDTO periodoApurado) {
+            return new ContextoFrequencia(lotacao, turno, contratos, geradoEm, aviso,
+                    java.util.Objects.requireNonNull(periodoApurado));
         }
     }
+
+    private static final int LIMITE_CONTRATOS_ABSENTEISMO_PDF = 35;
 
     public record ContextoAbsenteismo(
             String lotacao,
@@ -1464,18 +1654,21 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             String contratos,
             LocalDateTime geradoEm,
             AvisoRevisaoRelatorioDTO aviso,
-            PeriodoAbsenteismoDTO periodo
+            PeriodoAbsenteismoDTO periodo,
+            boolean rotuloContratosCompleto,
+            boolean identidadeTemporal
     ) {
         public ContextoAbsenteismo(String lotacao, String turno, String contratos, LocalDateTime geradoEm) {
-            this(lotacao, turno, contratos, geradoEm, AvisoRevisaoRelatorioDTO.definitivo(), null);
+            this(lotacao, turno, contratos, geradoEm, AvisoRevisaoRelatorioDTO.definitivo(), null, true, true);
         }
         public ContextoAbsenteismo comAviso(AvisoRevisaoRelatorioDTO novoAviso) {
             return new ContextoAbsenteismo(lotacao, turno, contratos, geradoEm,
-                    novoAviso == null ? AvisoRevisaoRelatorioDTO.definitivo() : novoAviso, periodo);
+                    novoAviso == null ? AvisoRevisaoRelatorioDTO.definitivo() : novoAviso,
+                    periodo, rotuloContratosCompleto, identidadeTemporal);
         }
         public ContextoAbsenteismo comPeriodo(PeriodoAbsenteismoDTO periodoApurado) {
             return new ContextoAbsenteismo(lotacao, turno, contratos, geradoEm, aviso,
-                    java.util.Objects.requireNonNull(periodoApurado));
+                    java.util.Objects.requireNonNull(periodoApurado), rotuloContratosCompleto, identidadeTemporal);
         }
     }
 
@@ -1508,7 +1701,7 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                     + (seguro.periodo() == null ? "" : " | Corte: " + DATA_BR.format(seguro.periodo().dataCorte()) + " (Brasília)");
             this.lotacao = limitarTexto(seguro.lotacao(), 68);
             this.turno = limitarTexto(seguro.turno(), 46);
-            this.contratos = limitarTexto(seguro.contratos(), 35);
+            this.contratos = limitarTexto(seguro.contratos(), LIMITE_CONTRATOS_ABSENTEISMO_PDF);
             this.geradoEm = DATA_HORA_BR.format(seguro.geradoEm());
             this.meta = String.format(Locale.forLanguageTag("pt-BR"), "%.2f%%", meta);
             this.limiteDisrupcao = String.format(Locale.ROOT, "%.0f", limiteDisrupcao);
@@ -1576,11 +1769,11 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
         private final String contratos;
         private final String geradoEm;
 
-        private EventoPaginaFrequenciaPdf(LocalDate inicio, LocalDate fim, ContextoFrequencia contexto) {
+        private EventoPaginaFrequenciaPdf(PeriodoFrequenciaDTO periodo, ContextoFrequencia contexto) {
             ContextoFrequencia seguro = contexto == null
                     ? new ContextoFrequencia("Todas as lotações", "Todos os turnos", "Todos os contratos", LocalDateTime.now(ZONA_BR))
                     : contexto;
-            this.periodo = DATA_BR.format(inicio) + " a " + DATA_BR.format(fim);
+            this.periodo = textoPeriodoFrequencia(periodo);
             this.lotacao = limitarTexto(seguro.lotacao(), 70);
             this.turno = limitarTexto(seguro.turno(), 55);
             this.contratos = limitarTexto(seguro.contratos(), 45);
@@ -1609,11 +1802,11 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
                             FontFactory.getFont(FontFactory.HELVETICA_BOLD, 15f, BRANCO)),
                     esquerda, topo - 24f, 0);
             ColumnText.showTextAligned(canvas, Element.ALIGN_LEFT,
-                    new Phrase("Período: " + periodo + " | Lotação: " + lotacao,
+                    new Phrase(periodo,
                             FontFactory.getFont(FontFactory.HELVETICA, 8.2f, BRANCO)),
                     esquerda, topo - 42f, 0);
             ColumnText.showTextAligned(canvas, Element.ALIGN_LEFT,
-                    new Phrase("Turno: " + turno + " | Contratos: " + contratos,
+                    new Phrase("Lotação: " + lotacao + " | Turno: " + turno + " | Contratos: " + contratos,
                             FontFactory.getFont(FontFactory.HELVETICA, 7.8f, new Color(219, 234, 254))),
                     esquerda, topo - 55f, 0);
 
@@ -1659,10 +1852,8 @@ public class RelatorioExportacaoServico implements com.example.siggtrat.diagnost
             diasComLancamento += item.diasComLancamento();
         }
 
-        private double taxaGeral() {
-            if (diasPrevistos <= 0) return 0.0;
-            double taxa = ((faltas + atestados) * 100.0) / diasPrevistos;
-            return Math.round(taxa * 100.0) / 100.0;
+        private Double taxaGeral() {
+            return RelatorioAbsenteismoResumoDTO.calcularTaxaGeral(faltas, atestados, diasPrevistos);
         }
     }
 

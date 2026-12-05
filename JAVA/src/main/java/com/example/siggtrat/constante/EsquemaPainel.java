@@ -8,7 +8,7 @@ package com.example.siggtrat.constante;
  * limpeza manual durante a implantação.
  */
 public final class EsquemaPainel {
-    public static final String VERSION = "5";
+    public static final String VERSION = "6";
     public static final String CACHE_PREFIX = "schema" + VERSION + ":";
 
     private EsquemaPainel() {}

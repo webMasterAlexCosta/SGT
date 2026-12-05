@@ -3,6 +3,8 @@ package com.example.siggtrat.servico;
 import com.example.siggtrat.dominio.relatorio.*;
 import com.example.siggtrat.dominio.alocacao.EstadoNegocialAlocacao;
 import com.example.siggtrat.entidade.*;
+import com.example.siggtrat.constante.ConstantesDominio;
+import com.example.siggtrat.dto.FrequenciaExcecaoDTO;
 import com.example.siggtrat.repositorio.EmissaoRelatorioAdministrativoRepositorio;
 import com.example.siggtrat.repositorio.EmissaoRelatorioAdministrativoRepositorio.CandidatoInvalidacao;
 import jakarta.persistence.EntityManager;
@@ -15,6 +17,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.*;
+import java.util.function.Predicate;
 
 /** Invalida somente consolidações cujo período e escopo são atingidos. */
 @Service
@@ -93,6 +96,37 @@ public class InvalidacaoEmissaoRelatorioServico implements com.example.siggtrat.
                 : anterior.getData().isBefore(novo.getData()) ? anterior.getData() : novo.getData();
         LocalDate ate = anterior == null ? novo.getData() : novo == null ? anterior.getData()
                 : anterior.getData().isAfter(novo.getData()) ? anterior.getData() : novo.getData();
+        return invalidarPorFonteDeEscala(desde, ate, candidata ->
+                        (atingeCalendario(candidata, anterior) || atingeCalendario(candidata, novo))
+                                && apuracao.calendarioAlteraResultado(candidata, anterior, novo),
+                texto(motivo, "Retificação do calendário alterou o resultado consolidado."), ator);
+    }
+
+    /** As raízes dos vínculos do empregado estão bloqueadas pelo comando de exceção. */
+    @Transactional
+    public int invalidarPorFolga(FrequenciaExcecaoDTO anterior, FrequenciaExcecaoDTO novo,
+            String motivo, UsuarioAplicacao ator) {
+        FrequenciaExcecaoDTO antes = folgaAprovada(anterior);
+        FrequenciaExcecaoDTO depois = folgaAprovada(novo);
+        if (antes == null && depois == null) return 0;
+        if (antes != null && depois != null && Objects.equals(antes.empregadoId(), depois.empregadoId())
+                && antes.dataInicio().equals(depois.dataInicio()) && antes.dataFim().equals(depois.dataFim())) return 0;
+        LocalDate desde = antes == null ? depois.dataInicio() : depois == null ? antes.dataInicio()
+                : menor(antes.dataInicio(), depois.dataInicio());
+        LocalDate ate = antes == null ? depois.dataFim() : depois == null ? antes.dataFim()
+                : maior(antes.dataFim(), depois.dataFim());
+        return invalidarPorFonteDeEscala(desde, ate,
+                candidata -> apuracao.folgaAlteraResultado(candidata, antes, depois),
+                texto(motivo, "Folga remunerada alterou a elegibilidade operacional."), ator);
+    }
+
+    private FrequenciaExcecaoDTO folgaAprovada(FrequenciaExcecaoDTO fonte) {
+        return fonte != null && ConstantesDominio.EXCECAO_FOLGA_REMUNERADA.equals(fonte.tipo())
+                && ConstantesDominio.STATUS_APROVADO.equals(fonte.status()) ? fonte : null;
+    }
+
+    private int invalidarPorFonteDeEscala(LocalDate desde, LocalDate ate,
+            Predicate<CandidatoInvalidacao> alteraResultado, String motivo, UsuarioAplicacao ator) {
         int total = 0;
         long ultimoId = 0L;
         while (true) {
@@ -101,15 +135,14 @@ public class InvalidacaoEmissaoRelatorioServico implements com.example.siggtrat.
             if (lote.isEmpty()) return total;
             List<EmissaoRelatorioAdministrativo> alteradas = new ArrayList<>();
             for (CandidatoInvalidacao candidata : lote) {
-                if (!atingeCalendario(candidata, anterior) && !atingeCalendario(candidata, novo)) continue;
-                if (!apuracao.calendarioAlteraResultado(candidata, anterior, novo)) continue;
+                if (!alteraResultado.test(candidata)) continue;
                 EmissaoRelatorioAdministrativo emissao = repositorio.findById(candidata.getId()).orElse(null);
                 if (emissao == null) continue;
                 entityManager.refresh(emissao, LockModeType.PESSIMISTIC_WRITE);
                 if (emissao.getEstado() != EstadoEmissaoRelatorio.VIGENTE) {
                     entityManager.detach(emissao); continue;
                 }
-                superar(emissao, null, desde, texto(motivo, "Retificação do calendário alterou o resultado consolidado."), ator);
+                superar(emissao, null, desde, motivo, ator);
                 alteradas.add(emissao); total++;
             }
             ultimoId = lote.get(lote.size() - 1).getId();

@@ -45,8 +45,9 @@ class RelatorioMensalAbsenteismoArchitectureTest {
         String consolidado = ler("com/example/siggtrat/servico/RelatorioFrequenciaConsolidadoServico.java");
 
         assertTrue(consolidado.contains("TAMANHO_LOTE_FREQUENCIAS = 1000"));
-        assertTrue(consolidado.contains("alocacoesPorEmpregado"));
-        assertTrue(consolidado.contains("carregarFrequenciasEmLotes"));
+        assertTrue(consolidado.contains("agruparAlocacoesPorEmpregado(alocacoes)"));
+        assertTrue(consolidado.contains("findByEmpregadoIdInAndDataReferenciaBetweenAndValidadeOperacional("));
+        assertTrue(consolidado.contains("buscarFolgasAprovadas(lote, inicio, fim)"));
         assertTrue(consolidado.contains("ids.subList"));
         assertFalse(consolidado.contains("alocacoes.stream()\n                    .filter(item -> Objects.equals(item.getEmpregado().getId(), empregadoId))"));
     }

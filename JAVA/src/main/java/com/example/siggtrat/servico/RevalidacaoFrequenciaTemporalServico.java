@@ -86,7 +86,11 @@ public class RevalidacaoFrequenciaTemporalServico implements com.example.siggtra
                 cb.equal(root.get("empregado").get("id"), f.empregadoId()),
                 cb.between(root.get("dataReferencia"), f.dataInicio(), f.dataFim())))
                 .toArray(jakarta.persistence.criteria.Predicate[]::new));
-        return revalidarFontes(recorte, f -> true, motivo, autor);
+        int revalidadas = revalidarFontes(recorte, f -> true, motivo, autor);
+        if (invalidacaoRelatorios != null) {
+            invalidacaoRelatorios.invalidarPorFolga(anterior, atual, motivo, autor);
+        }
+        return revalidadas;
     }
 
     private boolean excecaoAtivaDeFolga(FrequenciaExcecaoDTO fonte) {

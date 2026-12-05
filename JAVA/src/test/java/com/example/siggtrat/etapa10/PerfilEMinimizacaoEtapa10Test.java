@@ -140,6 +140,13 @@ class PerfilEMinimizacaoEtapa10Test {
         assertNull(minimizador.matricula("MAT123", institucional));
     }
 
+    @Test
+    void gestorNacionalMantemApenasOsDoisUltimosCaracteresDaMatriculaPresente() {
+        UsuarioAplicacao nacional = usuario(PerfilAcesso.GESTOR_NACIONAL, null);
+
+        assertEquals("****42", minimizador.matricula("LAB- 42", minimizador.nivelPadrao(nacional)));
+    }
+
     private UsuarioAplicacao usuario(PerfilAcesso perfil, GestaoLocal gestao) {
         UsuarioAplicacao usuario = new UsuarioAplicacao();
         usuario.setPerfil(perfil);

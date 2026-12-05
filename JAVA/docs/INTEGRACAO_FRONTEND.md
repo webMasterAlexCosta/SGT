@@ -378,6 +378,8 @@ As consultas canônicas incluem `/api/frequencias?data=...`, `/intervalo?inicio=
 
 **Fontes:** `docs/LEVANTAMENTO_REQUISITOS.md`, FRE-002/003/013 e PER-010; `src/main/java/com/example/siggtrat/dto/FrequenciaDTO.java`; `src/main/java/com/example/siggtrat/controlador/FrequenciaControlador.java`; `src/main/java/com/example/siggtrat/servico/FrequenciaServico.java`, métodos `exigirRetificacaoGerencial`, `validarEdicaoOperacional` e `exigirAutorizacaoNoContexto`; `src/main/java/com/example/siggtrat/servico/PoliticaTemporalFrequenciaServico.java`; `src/main/java/com/example/siggtrat/dominio/frequencia/EstadoNegocialFrequencia.java`; `src/main/java/com/example/siggtrat/dominio/frequencia/ValidadeOperacionalFrequencia.java`; `src/main/java/com/example/siggtrat/dominio/frequencia/EstadoAuditoriaFrequencia.java`; `scripts/validacao/validar_auditorias_tcp.py`, cenário de anulação com frequências aberta e fechada.
 
+A grade diária acompanha o processamento com `GET /api/frequencias/fechamentos/atual`. A API procura primeiro a chave exata da data, lotação, turno e filtro de contratos. Na falta dela, pode devolver a tentativa existente quando o recorte autorizado tem contratos elegíveis e coincide com a cobertura histórica comprovada da tentativa. Uma seleção vazia de contratos representa todos os elegíveis do posto. O `id`, `contratoIds`, o estado e os contadores devolvidos são os da tentativa original. Use o `id` para continuar acompanhando. Sem tentativa exata ou equivalência comprovada, a API devolve `204`. Os comandos de gravação continuam com suas chaves próprias.
+
 ## 8. Idempotência, concorrência e respostas perdidas
 
 Mantenha uma chave estável durante a mesma intenção nos fluxos que oferecem `chaveIdempotencia`. Um novo ato recebe outra chave. Reenvio legítimo preserva a mesma intenção, o mesmo responsável e a mesma chave; usar a chave para conteúdo diferente pode retornar 409. `X-Request-Id` serve à correlação de requisições e não é chave negocial de idempotência.
@@ -461,6 +463,22 @@ Um download bem-sucedido é binário, com seu tipo MIME e `Content-Disposition`;
 
 O cliente apresenta `minutosFisicos`, `minutosPagaveis`, previsão, adicional/noturno e os avisos conforme retornados. Não confunda tempo físico com total pagável nem remonte os dados históricos com o catálogo corrente. Absenteísmo possui consultas próprias em `/api/relatorios/absenteismo`, com `mes`, `ano` e filtros definidos no controlador.
 
+As opções de GET /api/relatorios/filtros aceitam inicio e fim. Com datas, o catálogo usa o corte de
+dias concluídos em Brasília e fornece identificacaoTemporal a partir da mesma posição autorizada dos
+documentos. Em recortes mistos, esse texto inclui as faixas comprovadas e os campos escalares de
+número e exercício ficam vazios. Uma descrição só acompanha a opção quando está comprovada nas
+faixas apresentadas. O filtro continua sendo o ID autorizado. Chamadas sem datas mantêm o catálogo
+de compatibilidade. Em novos PDF/XLSX de frequência e absenteísmo, o cabeçalho de seleção
+e as linhas usam número/exercício comprovados no recorte efetivo. Se a identidade muda no intervalo,
+o documento indica os subperíodos, preservando os totais da alocação. Onde falta prova, identifica o
+contrato pelo ID preservado e sinaliza a ausência de número ou exercício comprovado.
+
+Nas emissões administrativas, metadados.filtroContratos identifica a seleção gravada. Em edições que
+só guardaram os IDs, a leitura exibe esses IDs. Se falta o texto em filtrosJson, a lista e o detalhe
+consultam o rótulo gravado em documento.contratos no snapshot. A seleção vazia explicitamente gravada
+identifica todos os contratos autorizados. As consultas históricas usam apenas as fontes persistidas.
+Os arquivos formais são transmitidos diretamente e usam Cache-Control privado com no-store.
+
 Para exportação longa do consolidado, use:
 
 1. `POST /api/relatorios/frequencia-consolidada/exportacao/solicitacao`, com parâmetros de consulta e `formato`; retorno 202.
@@ -484,12 +502,17 @@ As operações administrativas ficam em `/api/relatorios/administrativos`:
 | Pré-visualizar a verdade corrente | `POST /previa` | `RelatorioAdministrativoDTO`; `metadados.situacao = PREVIA`, sem emissão persistida |
 | Emitir versão administrativa | `POST /emissoes` | 201 com `metadados` e `conteudo`; idempotência por chave |
 | Consultar versão preservada | `GET /emissoes/{id}` | Conteúdo e metadados autorizados dessa emissão |
+| Baixar arquivo formal | `GET /emissoes/{id}/arquivo` | PDF ou XLSX gerado com a versão autorizada e o corte registrado |
 | Comparar com a visão corrente | `GET /emissoes/{id}/comparacao-vigente` | Conteúdo histórico/corrente e diferenças indicadas pelo DTO |
 | Recuperar emissão conhecida no corte | `POST /emissoes/conhecimento?conhecidoAte=...` | Emissão existente até o instante solicitado; não cria retroativamente uma emissão inexistente |
 
-`EmissaoRelatorioRequisicao` usa `tipo`, `formato`, `inicio`, `fim`, `contratoIds`, `lotacaoId`, `jornadaId` e `chaveIdempotencia`. Os tipos atuais são `FREQUENCIA_CONSOLIDADA` e `ABSENTEISMO`; formatos declarados são `VISUALIZACAO`, `XLSX` e `PDF`. O retorno desses métodos administrativos é JSON `metadados`/`conteudo`, inclusive com um formato declarado. O formato não transforma a rota de emissão em um endpoint binário; os endpoints de exportação acima têm contrato próprio.
+`EmissaoRelatorioRequisicao` usa `tipo`, `formato`, `inicio`, `fim`, `contratoIds`, `lotacaoId`, `jornadaId` e `chaveIdempotencia`. Os tipos atuais são `FREQUENCIA_CONSOLIDADA` e `ABSENTEISMO`; formatos declarados são `VISUALIZACAO`, `XLSX` e `PDF`. Prévia, emissão e releitura retornam JSON `metadados`/`conteudo`. As novas versões em PDF e XLSX oferecem download pelo ID autorizado. O arquivo é gerado com o snapshot da versão.
 
-`natureza` distingue `ORIGINAL` e `RETIFICADA`; `estado` distingue `VIGENTE` e `SUPERADA`. Preserve essas dimensões e mostre `sujeitoARevisao`, `quantidadePendencias`, `aviso`, `emissaoAnteriorId`, `superadaEm` e causa quando disponíveis. Uma emissão superada conserva o conteúdo/hash original; não substitua silenciosamente seu conteúdo pelo da comparação vigente.
+A partir de 1.4.9, `metadados.periodo` informa datas solicitadas, corte em dias civis completos de Brasília e parcialidade. A prévia sinaliza **Sem base** quando nenhum dia foi concluído. A emissão desse pedido retorna HTTP 409. A releitura pelo ID ou por conhecimento recupera o corte gravado. Versões anteriores conservam o hash, o conteúdo preservado e o contrato de visualização. O JSON de consulta de absenteísmo conserva a lista e representa a taxa individual sem denominador por `null`, inclusive ao ler uma versão anterior.
+
+`natureza` distingue `ORIGINAL` e `RETIFICADA`; `estado` distingue `VIGENTE` e `SUPERADA`. Preserve essas dimensões e mostre `sujeitoARevisao`, `quantidadePendencias`, `aviso`, `emissaoAnteriorId`, `superadaEm` e causa quando disponíveis. Uma emissão superada conserva o conteúdo e o hash originais. O estado descreve a versão formal. A comparação é uma leitura separada da apuração corrente no corte gravado e pode apontar diferença de identificação mesmo com a versão formal vigente.
+
+A consolidação de frequência e a cobertura de absenteísmo usam os dias em que havia expectativa operacional de lançamento. Uma folga remunerada aprovada que dispensa o trabalho previsto tem `diaTrabalho=false`, `minutosPrevistos=0` e `folgaRemuneradaAprovada=true` na consulta de frequência. Sem fato lançado, o código do dia é `FOLGA_REMUNERADA`. Fatos, horários e minutos apurados conservam a informação de origem. O campo de prova é opcional na releitura de emissões anteriores. Os minutos previstos neste contrato são operacionais.
 
 O backend projeta os metadados no corte de conhecimento. Uma superação ocorrida depois do corte não deve ser reinserida pelo React com base em uma consulta atual. `motivoSuperacao` pode ser nulo por minimização, mesmo com causa tipada e data disponíveis. O hash documenta o conteúdo preservado pelo servidor; não presuma que serializar novamente uma projeção minimizada do JSON produzirá o mesmo hash.
 

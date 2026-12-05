@@ -108,11 +108,16 @@ class FechamentosTransacoesHttpIT extends AuditoriaHttpSuporte {
     void consultaDeFechamentoPermiteLeitoresSemConcederPoderDeEdicao() throws Exception {
         Cenario c = criarCenarioPersistido();
         long id = criarFechamento(c, DATA, c.localA, FechamentoFrequenciaStatus.PENDENTE);
-        for (UsuarioAplicacao leitor : List.of(c.localA, c.estadualA, c.nacional, c.presidente)) {
+        for (UsuarioAplicacao leitor : List.of(c.localA, c.estadualA, c.nacional)) {
             JsonNode visto = dados(executar(leitor, get("/api/frequencias/fechamentos/{id}", id), 200,
                     "Leitor autorizado acompanha fechamento: " + leitor.getPerfil()));
             assertEquals(c.lotacaoA.getId().longValue(), visto.path("lotacaoId").asLong());
         }
+        executar(c.presidente, get("/api/frequencias/fechamentos/{id}", id), 403,
+                "A Presidência consulta apenas o agregado executivo");
+        executar(c.presidente, get("/api/frequencias/fechamentos/atual").param("data", DATA.toString())
+                        .param("lotacaoId", c.lotacaoA.getId().toString()).param("jornadaId", c.jornadaA.getId().toString()),
+                403, "A consulta por posto também pertence ao fluxo autorizado de frequência");
         executar(c.localB, get("/api/frequencias/fechamentos/{id}", id), 404, "Fechamento A não é revelado à Gestão B");
         executar(c.estadualB, get("/api/frequencias/fechamentos/{id}", id), 404, "Fechamento A não é revelado ao Estado B");
         executar(c.estadualA, post("/api/frequencias/fechamentos/{id}/cancelamento", id), 403,

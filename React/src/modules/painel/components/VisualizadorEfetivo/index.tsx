@@ -1,3 +1,4 @@
+import { textoPercentualEfetivoNaTela as percentual } from "../../percentuais";
 import type { ChartTooltipProps } from '../../../../contracts/painel';
 import React, { useMemo, useState } from "react";
 import {
@@ -53,10 +54,6 @@ const TIPOS_VISUALIZACAO = [
 ];
 
 const numero = (valor: (unknown) | (number | undefined) | (number)) => new Intl.NumberFormat("pt-BR").format(Math.round(Number(valor || 0)));
-const percentual = (valor: number | null | undefined) => `${Number(valor || 0).toLocaleString("pt-BR", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 2,
-})}%`;
 
 // Transformação estritamente visual: dimensiona faixas/barras. Não produz indicador gerencial.
 const larguraVisual = (valor: number | null | undefined, base: (number)) => {
@@ -261,8 +258,8 @@ const InfograficoEfetivo = ({ resumo }: { resumo: Partial<import("../../../../co
   const ausentes = Number(resumo.ausentes || 0);
   const outros = Number(resumo.outrosRegistros || 0);
   const pendentes = Number(resumo.pendentesLancamento || 0);
-  const cobertura = Number(resumo.percentualCobertura || 0);
-  const atendimento = Number(resumo.percentualAtendimento || 0);
+  const cobertura = resumo.percentualCobertura;
+  const atendimento = resumo.percentualAtendimento;
   const saldo = Number(resumo.deficitContratual || 0) > 0
     ? `${numero(resumo.deficitContratual)} vaga(s) sem alocação`
     : Number(resumo.excedenteContratual || 0) > 0

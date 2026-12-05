@@ -6,13 +6,18 @@ interface AdjustmentForm { id: number | null; empregadoId: string | number | nul
 interface ExtraForm { id: number | null; empregadoId: string | number | null; empregadoNome: string; dataReferencia: string; tipo: string; minutos: string | number; quantidade: string | number; status: string; justificativa: string; dataInicio?: string | null; dataFim?: string | null; observacao?: string | null }
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { CalendarClock, Edit3, Plus, RefreshCw, Search, Trash2 } from 'lucide-react';
-import { EstruturaPagina } from '../../../../core/ui/EstruturaPagina.tsx';
+import { EstadoPagina, EstruturaPagina } from '../../../../core/ui/EstruturaPagina.tsx';
 import { Botao, JanelaModal } from '../../../../core/ui/EnvolucroDica.tsx';
 import { notificar } from '../../../../core/events.ts';
 import { useConfirmacaoSenha } from '../../../../core/security/useConfirmacaoSenha.tsx';
 import { useAutenticacao } from '../../../auth/context.tsx';
-import { eAdministradorTecnico, eGestorNacional, podeGerenciarAjustesFrequencia } from '../../../../core/security/roles.ts';
-import { ServicoEmpregado } from '../../../../services/rh/ServicoEmpregado.ts';
+import { eAdministradorTecnico, eGestorNacional, podeGerenciarAjustesFrequencia, podeVisualizarFrequencia } from '../../../../core/security/roles.ts';
+import { CONFIG } from '../../../../core/config.ts';
+import { obterGeracaoSessao } from '../../../../core/security/geracaoSessao.ts';
+import { contratosComSelecao, rotuloContratoRelatorio } from '../../../../core/formatters/contratoRelatorio';
+import type { LocationView } from '../../../../contracts/opcoes-apresentacao';
+import { ServicoLotacao } from '../../../../services/admin/ServicoLotacao.ts';
+import { useOpcoesContratoFrequencia } from '../../hooks/useOpcoesContratoFrequencia';
 import { ServicoOcorrencia } from '../../../../services/rh/ServicoOcorrencia.ts';
 import { ServicoAdicionalFrequencia, ServicoExcecaoFrequencia } from '../../../../services/rh/ServicoFrequencia.ts';
 import { obterDataNoFusoNegocio } from '../../../../core/formatters/dataHoraNegocio.ts';
@@ -32,7 +37,11 @@ export const PaginaAjustesFrequencia = () => {
   const [lotacaoId, setLotacaoId] = useState('');
   const [jornadaId, setJornadaId] = useState('');
   const [contratoId, setContratoId] = useState('');
-  const [auxiliares, setAuxiliares] = useState<{ lotacoes: import("../../../../contracts/opcoes-apresentacao").LocationView[]; contratos: import("../../../../contracts/opcoes-apresentacao").ContractView[] }>({ lotacoes: [], contratos: [] });
+  const [lotacoes, setLotacoes] = useState<LocationView[]>([]);
+  const sessao = JSON.stringify([user?.id, user?.perfil, user?.autoridade,
+    user?.gestaoLocalId, user?.superintendenciaId, obterGeracaoSessao()]);
+  const opcoes = useOpcoesContratoFrequencia(data, sessao, podeVisualizarFrequencia(user));
+  const contratos = contratosComSelecao(opcoes, contratoId ? [contratoId] : []);
   const [excecoes, setExcecoes] = useState<(import("../../../../contracts/java").FrequenciaExcecaoDTO[])>([]);
   const [adicionais, setAdicionais] = useState<(import("../../../../contracts/java").FrequenciaAdicionalDTO[])>([]);
   const [carregando, setCarregando] = useState(false);
@@ -46,15 +55,15 @@ export const PaginaAjustesFrequencia = () => {
 
   useEffect(() => {
     const controlador = new AbortController();
-    ServicoEmpregado.buscarDadosAuxiliaresFrequencia({ signal: controlador.signal })
-      .then((dados) => setAuxiliares({ lotacoes: Array.isArray(dados?.lotacoes) ? dados.lotacoes : [], contratos: Array.isArray(dados?.contratos) ? dados.contratos : [] }))
+    ServicoLotacao.listar({ size: CONFIG.PAGINATION_MAX_SIZE }, { signal: controlador.signal })
+      .then(setLotacoes)
       .catch((falhaOriginal: unknown) => {
       const falha = observarFalha(falhaOriginal);
  if (!falha?.canceled) console.error(falhaOriginal); });
     return () => controlador.abort();
   }, []);
 
-  const turnos = useMemo(() => auxiliares.lotacoes.find((l) => String(l.id) === String(lotacaoId))?.turnos || [], [auxiliares.lotacoes, lotacaoId]);
+  const turnos = useMemo(() => lotacoes.find((l) => String(l.id) === String(lotacaoId))?.turnos || [], [lotacoes, lotacaoId]);
   const parametros = useMemo(() => ({
     ...(lotacaoId ? { lotacaoId: Number(lotacaoId) } : {}),
     ...(jornadaId ? { jornadaId: Number(jornadaId) } : {}),
@@ -180,13 +189,14 @@ export const PaginaAjustesFrequencia = () => {
         carregando={carregando}
         erro={erro}
         aoTentarNovamente={carregar}
-        vazio={!filtroGlobalAusente && !carregando && !erro && registros.length === 0}
         acoes={<><Botao variant="outline" onClick={carregar}><RefreshCw size={16} /> Atualizar</Botao>{podeEditar && <Botao onClick={() => abrirNovo(aba === 'excecoes' ? 'excecao' : 'adicional')}><Plus size={16} /> Novo ajuste</Botao>}</>}
-        filtros={<div className={estilos.filtros}><label>Data<input type="date" value={data} onChange={(e) => setData(e.target.value)} /></label><label>Lotação<select value={lotacaoId} onChange={(e) => { setLotacaoId(e.target.value); setJornadaId(''); }}><option value="">Todas</option>{auxiliares.lotacoes.map((item) => <option key={item.id} value={item.id ?? undefined}>{item.nome || `Lotação ${item.id}`}</option>)}</select></label><label>Turno<select value={jornadaId} onChange={(e) => setJornadaId(e.target.value)}><option value="">Todos</option>{turnos.map((item) => <option key={item.id} value={item.id ?? undefined}>{item.descricao || `Turno ${item.id}`}</option>)}</select></label><label>Contrato<select value={contratoId} onChange={(e) => setContratoId(e.target.value)}><option value="">Todos</option>{auxiliares.contratos.map((item) => <option key={item.id} value={item.id ?? undefined}>{item.numeroContrato || item.descricao || `Contrato ${item.id}`}</option>)}</select></label></div>}
+        filtros={<div className={estilos.filtros}><label>Data<input type="date" value={data} onChange={(e) => setData(e.target.value)} /></label><label>Lotação<select value={lotacaoId} onChange={(e) => { setLotacaoId(e.target.value); setJornadaId(''); }}><option value="">Todas</option>{lotacoes.map((item) => <option key={item.id} value={item.id ?? undefined}>{item.nome || `Lotação ${item.id}`}</option>)}</select></label><label>Turno<select value={jornadaId} onChange={(e) => setJornadaId(e.target.value)}><option value="">Todos</option>{turnos.map((item) => <option key={item.id} value={item.id ?? undefined}>{item.descricao || `Turno ${item.id}`}</option>)}</select></label><label>Contrato<select value={contratoId} onChange={(e) => setContratoId(e.target.value)}><option value="">Todos</option>{contratos.map((item) => <option key={item.id} value={item.id ?? undefined}>{rotuloContratoRelatorio(item)}</option>)}</select></label></div>}
       >
         {filtroGlobalAusente ? <div className={estilos.aviso}>Para Administrador/Gestor Nacional, o Java exige ao menos lotação, turno ou contrato nesta consulta.</div> : <>
-          <div className={estilos.abas}><button type="button" className={aba === 'excecoes' ? estilos.abaAtiva : ''} onClick={() => setAba('excecoes')}>Exceções ({excecoes.length})</button><button type="button" className={aba === 'adicionais' ? estilos.abaAtiva : ''} onClick={() => setAba('adicionais')}>Adicionais ({adicionais.length})</button></div>
-          <div className={estilos.lista}>{registros.map((item) => <article key={`${aba}-${item.id}`} className={estilos.cartao}><div className={estilos.topo}><div><CalendarClock size={18} /><strong>{item.empregadoNome || `Empregado #${item.empregadoId}`}</strong></div><span>{rotulo(item.status)}</span></div><dl>{aba === 'excecoes' ? <><div><dt>Período</dt><dd>{item.dataInicio} a {item.dataFim}</dd></div><div><dt>Tipo</dt><dd>{rotulo(item.tipo)}</dd></div><div><dt>Observação</dt><dd>{item.observacao || '-'}</dd></div></> : <><div><dt>Data</dt><dd>{item.dataReferencia}</dd></div><div><dt>Tipo</dt><dd>{rotulo(item.tipo)}</dd></div><div><dt>Minutos</dt><dd>{item.minutos ?? '-'}</dd></div><div><dt>Quantidade</dt><dd>{item.quantidade ?? '-'}</dd></div><div><dt>Justificativa</dt><dd>{item.justificativa || '-'}</dd></div></>}</dl>{podeEditar && <div className={estilos.acoes}><Botao variant="outline" onClick={() => abrirEdicao(aba === 'excecoes' ? 'excecao' : 'adicional', item)}><Edit3 size={16} /> Editar</Botao><Botao variant="outline" onClick={() => excluir(aba === 'excecoes' ? 'excecao' : 'adicional', item)}><Trash2 size={16} /> Excluir</Botao></div>}</article>)}</div>
+          <div className={estilos.abas}><button type="button" className={aba === 'excecoes' ? estilos.abaAtiva : ''} aria-pressed={aba === 'excecoes'} onClick={() => setAba('excecoes')}>Exceções ({excecoes.length})</button><button type="button" className={aba === 'adicionais' ? estilos.abaAtiva : ''} aria-pressed={aba === 'adicionais'} onClick={() => setAba('adicionais')}>Adicionais ({adicionais.length})</button></div>
+          {registros.length === 0 ? (
+            <EstadoPagina titulo={aba === 'excecoes' ? 'Nenhuma exceção no recorte' : 'Nenhum adicional no recorte'} />
+          ) : <div className={estilos.lista}>{registros.map((item) => <article key={`${aba}-${item.id}`} className={estilos.cartao}><div className={estilos.topo}><div><CalendarClock size={18} /><strong>{item.empregadoNome || `Empregado #${item.empregadoId}`}</strong></div><span>{rotulo(item.status)}</span></div><dl>{aba === 'excecoes' ? <><div><dt>Período</dt><dd>{item.dataInicio} a {item.dataFim}</dd></div><div><dt>Tipo</dt><dd>{rotulo(item.tipo)}</dd></div><div><dt>Observação</dt><dd>{item.observacao || '-'}</dd></div></> : <><div><dt>Data</dt><dd>{item.dataReferencia}</dd></div><div><dt>Tipo</dt><dd>{rotulo(item.tipo)}</dd></div><div><dt>Minutos</dt><dd>{item.minutos ?? '-'}</dd></div><div><dt>Quantidade</dt><dd>{item.quantidade ?? '-'}</dd></div><div><dt>Justificativa</dt><dd>{item.justificativa || '-'}</dd></div></>}</dl>{podeEditar && <div className={estilos.acoes}><Botao variant="outline" onClick={() => abrirEdicao(aba === 'excecoes' ? 'excecao' : 'adicional', item)}><Edit3 size={16} /> Editar</Botao><Botao variant="outline" onClick={() => excluir(aba === 'excecoes' ? 'excecao' : 'adicional', item)}><Trash2 size={16} /> Excluir</Botao></div>}</article>)}</div>}
         </>}
       </EstruturaPagina>
 

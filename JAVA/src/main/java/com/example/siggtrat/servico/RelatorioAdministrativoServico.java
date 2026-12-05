@@ -7,10 +7,12 @@ import com.example.siggtrat.entidade.EmissaoRelatorioAdministrativo;
 import com.example.siggtrat.entidade.SuperintendenciaEstadual;
 import com.example.siggtrat.entidade.UsuarioAplicacao;
 import com.example.siggtrat.repositorio.EmissaoRelatorioAdministrativoRepositorio;
+import com.example.siggtrat.utilitario.RelogioSistema;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.domain.Specification;
@@ -23,6 +25,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
@@ -50,7 +53,12 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
     private final ObjectMapper objectMapper;
     private final MinimizadorDadosPessoaisServico minimizador;
     private final InvalidacaoCacheServico invalidacaoCache;
+    private static final String IDENTIDADE_CONTRATO_DOCUMENTO = "identidadeContratoDocumento";
+    private static final String IDENTIFICACAO_CONTRATOS = "identificacaoContratos";
 
+    private final Clock relogio;
+
+    @Autowired
     public RelatorioAdministrativoServico(
             EmissaoRelatorioAdministrativoRepositorio repositorio,
             RelatorioFrequenciaConsolidadoServico relatorioFrequencia,
@@ -61,6 +69,17 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
             MinimizadorDadosPessoaisServico minimizador,
             InvalidacaoCacheServico invalidacaoCache
     ) {
+        this(repositorio, relatorioFrequencia, pendencias, acesso, auditoria, objectMapper, minimizador,
+                invalidacaoCache, Clock.system(RelogioSistema.ZONA));
+    }
+
+    public RelatorioAdministrativoServico(
+            EmissaoRelatorioAdministrativoRepositorio repositorio,
+            RelatorioFrequenciaConsolidadoServico relatorioFrequencia,
+            PendenciaAdministrativaServico pendencias, AcessoOrganizacionalServico acesso,
+            RegistroAuditoriaServico auditoria, ObjectMapper objectMapper, MinimizadorDadosPessoaisServico minimizador,
+            InvalidacaoCacheServico invalidacaoCache, Clock relogio
+    ) {
         this.repositorio = repositorio;
         this.relatorioFrequencia = relatorioFrequencia;
         this.pendencias = pendencias;
@@ -69,22 +88,25 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
         this.objectMapper = objectMapper;
         this.minimizador = minimizador;
         this.invalidacaoCache = invalidacaoCache;
+        this.relogio = relogio;
     }
 
     @Transactional
     public RelatorioAdministrativoDTO previsualizar(EmissaoRelatorioRequisicao requisicao) {
         UsuarioAplicacao usuario = usuarioLeitor();
         FiltroNormalizado filtro = normalizar(requisicao, false);
-        ConteudoGerado conteudo = gerarConteudo(filtro, usuario);
-        Instant agora = Instant.now();
+        Instant agora = relogio.instant();
+        PeriodoFrequenciaDTO periodo = apurarPeriodo(filtro, agora);
+        ConteudoGerado conteudo = gerarConteudo(filtro, periodo, usuario, null, null, null, null, agora);
         MetadadosEmissaoRelatorioDTO meta = new MetadadosEmissaoRelatorioDTO(
                 null, filtro.tipo(), filtro.formato(), 0, NaturezaEmissaoRelatorio.ORIGINAL,
-                EstadoEmissaoRelatorio.VIGENTE, "PREVIA", filtro.inicio(), filtro.fim(), agora,
+                null, "PREVIA", filtro.inicio(), filtro.fim(), agora,
                 usuario.getId(), usuario.getUsername(), usuario.getPerfil().name(),
                 conteudo.aviso().sujeitoARevisao(), conteudo.aviso().quantidadePendencias(),
                 conteudo.aviso().mensagem(), conteudo.hash(), conteudo.bytes().length,
-                null, null, null, null, agora);
-        return new RelatorioAdministrativoDTO(meta, conteudo.json());
+                null, null, null, null, agora, periodo,
+                new MetadadosEmissaoRelatorioDTO.FiltroContratos(filtro.contratoIds(), conteudo.identificacaoContratos()));
+        return new RelatorioAdministrativoDTO(meta, projetarConteudo(conteudo.json(), filtro.tipo(), usuario));
     }
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
@@ -118,14 +140,22 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
             return completo(existente, usuario);
         }
 
+        PeriodoFrequenciaDTO periodo = apurarPeriodo(filtro, relogio.instant());
+        if (periodo.semDiasConcluidos()) {
+            relatorioFrequencia.validarEscopoFrequenciaSemDias(filtro.contratoIds());
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Sem base: nenhum dia concluído em Brasília no período solicitado.");
+        }
+
         // Mesma ordem das alterações de fonte: Contratos antes das emissões.
         // READ_COMMITTED impede que as consultas anteriores ao lock fixem uma
         // visão antiga quando foi necessário esperar por outra transação.
         List<Long> contratosBloqueados = relatorioFrequencia.bloquearFontesParaEmissao(filtro.contratoIds());
         acesso.revalidarAposEspera(usuario);
         usuarioLeitor();
-        Instant fonteConhecidaAte = Instant.now();
-        ConteudoGerado conteudo = gerarConteudo(filtro, usuario, contratosBloqueados);
+        Instant fonteConhecidaAte = relogio.instant();
+        ConteudoGerado conteudo = gerarConteudo(filtro, periodo, usuario, contratosBloqueados, null, null,
+                null, fonteConhecidaAte);
         EmissaoRelatorioAdministrativo anterior = repositorio
                 .findTopByChaveSerieOrderByNumeroVersaoDescIdDesc(chaveSerie).orElse(null);
         boolean fonteRetificada = anterior != null
@@ -140,7 +170,7 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
                     "Nova emissão administrativa da mesma série.");
         }
 
-        Instant agora = Instant.now();
+        Instant agora = relogio.instant();
         EmissaoRelatorioAdministrativo emissao = new EmissaoRelatorioAdministrativo();
         emissao.setChaveSerie(chaveSerie);
         emissao.setNumeroVersao(anterior == null ? 1 : anterior.getNumeroVersao() + 1);
@@ -150,6 +180,7 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
         emissao.setEstado(EstadoEmissaoRelatorio.VIGENTE);
         emissao.setInicio(filtro.inicio());
         emissao.setFim(filtro.fim());
+        emissao.setDataCorte(periodo.dataCorte());
         emissao.setGeradoEm(agora);
         emissao.setFonteConhecidaAte(fonteConhecidaAte);
         emissao.setUsuarioId(usuario.getId());
@@ -161,7 +192,9 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
         emissao.setConteudoSnapshotGzip(gzip(conteudo.bytes()));
         emissao.setHashConteudo(conteudo.hash());
         emissao.setTamanhoConteudoBytes(conteudo.bytes().length);
-        emissao.setFiltrosJson(filtrosJson);
+        ObjectNode filtroGravado = objectMapper.valueToTree(filtro.paraPersistencia());
+        filtroGravado.put(IDENTIFICACAO_CONTRATOS, conteudo.identificacaoContratos());
+        emissao.setFiltrosJson(json(filtroGravado));
         emissao.setContratoIdsCsv(csv(filtro.contratoIds()));
         emissao.setLotacaoId(filtro.lotacaoId());
         emissao.setJornadaId(filtro.jornadaId());
@@ -178,6 +211,7 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
                 emissao.getId(), emissao.getTipo() + " v" + emissao.getNumeroVersao(),
                 RegistroAuditoriaServico.detalhes("natureza", emissao.getNatureza(), "estado", emissao.getEstado(),
                         "inicio", emissao.getInicio(), "fim", emissao.getFim(),
+                        "dataCorte", emissao.getDataCorte(),
                         "sujeitoRevisao", emissao.isSujeitoRevisao(),
                         "quantidadePendencias", emissao.getQuantidadePendencias(),
                         "hashConteudo", emissao.getHashConteudo()), usuario);
@@ -198,6 +232,49 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
     }
 
     @Transactional(readOnly = true)
+    public DocumentoEmissao obterDocumento(Long id) {
+        UsuarioAplicacao usuario = usuarioLeitor();
+        var emissao = repositorio.findById(id).orElseThrow(() ->
+                new ResponseStatusException(HttpStatus.NOT_FOUND, "Emissão de relatório não encontrada."));
+        exigirAcesso(usuario, emissao);
+        if (emissao.getDataCorte() == null || emissao.getFormato() == FormatoEmissaoRelatorio.VISUALIZACAO) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Esta emissão está disponível em visualização.");
+        }
+        JsonNode snapshot = minimizarConteudo(conteudo(emissao), usuario);
+        JsonNode documento = snapshot.path("documento");
+        JsonNode registros = snapshot.path("registros");
+        List<RelatorioFrequenciaConsolidadoDTO.Linha> frequencia = List.of();
+        List<RelatorioAbsenteismoDTO> absenteismo = List.of();
+        if (emissao.getTipo() == TipoRelatorioAdministrativo.FREQUENCIA_CONSOLIDADA) {
+            List<RelatorioFrequenciaConsolidadoDTO.Linha> linhas = new ArrayList<>();
+            for (var registro : registros) {
+                var linha = objectMapper.convertValue(registro, RelatorioFrequenciaConsolidadoDTO.Linha.class);
+                JsonNode referencias = documento.path("vinculos").path(linha.chaveAlocacao());
+                List<String> vinculos = new ArrayList<>();
+                referencias.forEach(item -> vinculos.add(item.asText()));
+                linhas.add(linha.comDocumento(vinculos, registro.path(IDENTIDADE_CONTRATO_DOCUMENTO).asText(null)));
+            }
+            frequencia = List.copyOf(linhas);
+        } else {
+            List<RelatorioAbsenteismoDTO> linhas = new ArrayList<>();
+            for (var registro : registros) {
+                var linha = objectMapper.convertValue(registro, RelatorioAbsenteismoDTO.class);
+                linhas.add(linha.comIdentidadeContratoDocumento(registro.path(IDENTIDADE_CONTRATO_DOCUMENTO).asText(null)));
+            }
+            absenteismo = List.copyOf(linhas);
+        }
+        var metadados = paraMetadados(emissao, usuario, null, snapshot);
+        String contratos = frequencia.isEmpty() && absenteismo.isEmpty()
+                ? rotuloFiltroHistorico(metadados.filtroContratos())
+                : documento.path("contratos").asText(IdentificacaoContratualDocumento.TODOS_AUTORIZADOS);
+        return new DocumentoEmissao(metadados,
+                documento.path("lotacao").asText("Todas as lotações"),
+                documento.path("turno").asText("Todos os turnos"), contratos,
+                documento.path("contratosComExercicio").asBoolean(),
+                documento.path("identidadeTemporal").asBoolean(), frequencia, absenteismo);
+    }
+
+    @Transactional(readOnly = true)
     public RelatorioAdministrativoDTO conhecidaAte(EmissaoRelatorioRequisicao requisicao, Instant conhecidoAte) {
         if (conhecidoAte == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "Instante de conhecimento é obrigatório.");
@@ -209,8 +286,9 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
                 .findTopByChaveSerieAndGeradoEmLessThanEqualOrderByGeradoEmDescIdDesc(chave, conhecidoAte)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
                         "Não existe emissão conhecida até o instante informado para este recorte."));
-        return new RelatorioAdministrativoDTO(paraMetadados(emissao, usuario, conhecidoAte),
-                minimizarConteudo(conteudo(emissao), emissao.getTipo(), usuario));
+        JsonNode snapshot = conteudo(emissao);
+        return new RelatorioAdministrativoDTO(paraMetadados(emissao, usuario, conhecidoAte, snapshot),
+                projetarConteudo(snapshot, emissao.getTipo(), usuario));
     }
 
     @Transactional
@@ -220,12 +298,13 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Emissão de relatório não encontrada."));
         exigirAcesso(usuario, emissao);
         FiltroNormalizado filtro = filtroDaEmissao(emissao);
-        ConteudoGerado vigente = gerarConteudo(filtro, usuario, null,
-                emissao.getGestaoLocalEscopoId(), emissao.getSuperintendenciaEscopoId());
-        JsonNode historico = minimizarConteudo(conteudo(emissao), emissao.getTipo(), usuario);
-        return new ComparacaoEmissaoRelatorioDTO(paraMetadados(emissao, usuario), vigente.aviso(),
-                emissao.getHashConteudo(), vigente.hash(),
-                !conteudosEquivalentes(historico, vigente.json()), historico, vigente.json());
+        JsonNode historico = minimizarConteudo(conteudo(emissao), usuario);
+        ConteudoGerado vigente = gerarConteudo(filtro, periodoDaEmissao(emissao), usuario, null,
+                emissao.getGestaoLocalEscopoId(), emissao.getSuperintendenciaEscopoId(), historico, relogio.instant());
+        boolean alterado = !conteudosEquivalentes(historico, vigente.json());
+        return new ComparacaoEmissaoRelatorioDTO(paraMetadados(emissao, usuario, null, historico), vigente.aviso(),
+                emissao.getHashConteudo(), vigente.hash(), alterado,
+                projetarConteudo(historico, filtro.tipo(), usuario), projetarConteudo(vigente.json(), filtro.tipo(), usuario));
     }
 
     private boolean conteudosEquivalentes(JsonNode historico, JsonNode vigente) {
@@ -265,75 +344,181 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
         return repositorio.findAll(spec, pageable).map(emissao -> paraMetadados(emissao, usuario));
     }
 
-    private ConteudoGerado gerarConteudo(FiltroNormalizado filtro, UsuarioAplicacao usuario) {
-        return gerarConteudo(filtro, usuario, null);
+    private PeriodoFrequenciaDTO apurarPeriodo(FiltroNormalizado filtro, Instant instante) {
+        return PeriodoFrequenciaDTO.apurar(filtro.inicio(), filtro.fim(),
+                Clock.fixed(instante, RelogioSistema.ZONA));
     }
 
-    private ConteudoGerado gerarConteudo(FiltroNormalizado filtro, UsuarioAplicacao usuario,
-                                         List<Long> contratosBloqueados) {
-        return gerarConteudo(filtro, usuario, contratosBloqueados, null, null);
+    private PeriodoFrequenciaDTO periodoDaEmissao(EmissaoRelatorioAdministrativo emissao) {
+        return emissao.getDataCorte() == null ? null
+                : new PeriodoFrequenciaDTO(emissao.getInicio(), emissao.getFim(), emissao.getDataCorte());
     }
 
-    private ConteudoGerado gerarConteudo(FiltroNormalizado filtro, UsuarioAplicacao usuario,
-            List<Long> contratosBloqueados, Long gestaoLocalId, Long superintendenciaId) {
+    private ConteudoGerado gerarConteudo(FiltroNormalizado filtro, PeriodoFrequenciaDTO periodo,
+            UsuarioAplicacao usuario, List<Long> contratosBloqueados, Long gestaoLocalId, Long superintendenciaId,
+            JsonNode historico, Instant conhecidoAte) {
+        JsonNode documentoAnterior = historico == null ? null : historico.path("documento");
+        boolean identidadeTemporal = historico == null || documentoAnterior.path("identidadeTemporal").asBoolean();
         boolean recortePublicado = gestaoLocalId != null || superintendenciaId != null;
-        AvisoRevisaoRelatorioDTO aviso = recortePublicado
-                ? pendencias.avisoRelatorioNoEscopo(filtro.inicio(), filtro.fim(), filtro.contratoIds(),
-                        filtro.lotacaoId(), filtro.jornadaId(), gestaoLocalId, superintendenciaId)
-                : pendencias.avisoRelatorio(filtro.inicio(), filtro.fim(), filtro.contratoIds(),
-                        filtro.lotacaoId(), filtro.jornadaId());
+        LocalDate inicio = filtro.inicio();
+        LocalDate fimApurado = periodo == null ? filtro.fim() : periodo.dataCorte();
+        AvisoRevisaoRelatorioDTO aviso = AvisoRevisaoRelatorioDTO.definitivo();
+        if (fimApurado == null) {
+            relatorioFrequencia.validarEscopoFrequenciaSemDias(filtro.contratoIds());
+        } else {
+            aviso = recortePublicado
+                    ? pendencias.avisoRelatorioNoEscopo(inicio, fimApurado, filtro.contratoIds(),
+                            filtro.lotacaoId(), filtro.jornadaId(), gestaoLocalId, superintendenciaId)
+                    : pendencias.avisoRelatorio(inicio, fimApurado, filtro.contratoIds(),
+                            filtro.lotacaoId(), filtro.jornadaId());
+        }
+        String identificacao = identidadeTemporal
+                ? relatorioFrequencia.rotuloContratosSelecionados(filtro.contratoIds(), inicio, filtro.fim(), fimApurado,
+                        gestaoLocalId, superintendenciaId, conhecidoAte)
+                : documentoAnterior.path("contratos").asText(null);
         List<Long> contratos = contratosBloqueados == null ? filtro.contratoIds() : contratosBloqueados;
         Object valor;
-        if (contratosBloqueados != null && contratosBloqueados.isEmpty()) {
-            // Uma lista vazia na API normal significa todos os contratos. Aqui
-            // significa que a descoberta travada não encontrou fonte alguma.
+        if (fimApurado == null || contratosBloqueados != null && contratosBloqueados.isEmpty()) {
+            // Lista travada vazia representa ausência de fontes.
             valor = filtro.tipo() == TipoRelatorioAdministrativo.ABSENTEISMO ? List.of()
                     : new RelatorioFrequenciaConsolidadoDTO(true, CalculoFrequenciaServico.CALCULO_VERSAO,
-                    filtro.inicio(), filtro.fim(), List.of(), List.of(),
+                    inicio, fimApurado == null ? filtro.fim() : fimApurado, List.of(), List.of(),
                     new RelatorioFrequenciaConsolidadoDTO.Totais(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0), aviso);
         } else {
             valor = switch (filtro.tipo()) {
                 case FREQUENCIA_CONSOLIDADA -> recortePublicado
-                        ? relatorioFrequencia.gerarNoEscopo(filtro.inicio(), filtro.fim(), contratos,
+                        ? relatorioFrequencia.gerarNoEscopo(inicio, fimApurado, contratos,
                                 filtro.lotacaoId(), filtro.jornadaId(), gestaoLocalId, superintendenciaId)
-                        : relatorioFrequencia.gerar(filtro.inicio(), filtro.fim(), contratos,
+                        : relatorioFrequencia.gerar(inicio, fimApurado, contratos,
                                 filtro.lotacaoId(), filtro.jornadaId());
                 case ABSENTEISMO -> recortePublicado
-                        ? relatorioFrequencia.gerarAbsenteismoNoEscopo(filtro.inicio(), filtro.fim(), contratos,
+                        ? relatorioFrequencia.gerarAbsenteismoNoEscopo(inicio, fimApurado, contratos,
                                 filtro.lotacaoId(), filtro.jornadaId(), gestaoLocalId, superintendenciaId)
-                        : relatorioFrequencia.gerarAbsenteismo(filtro.inicio(), filtro.fim(), contratos,
+                        : relatorioFrequencia.gerarAbsenteismo(inicio, fimApurado, contratos,
                                 filtro.lotacaoId(), filtro.jornadaId());
             };
         }
         JsonNode projecao = objectMapper.valueToTree(valor);
-        // Este contrato é a fotografia formal 1.4.5. A cobertura aditiva do relatório
-        // operacional não muda o JSON, o hash ou a comparação de uma emissão já registrada.
         if (filtro.tipo() == TipoRelatorioAdministrativo.ABSENTEISMO && projecao.isArray()) {
-            for (JsonNode linha : projecao) if (linha instanceof ObjectNode item) item.remove("diasComLancamento");
+            if (periodo == null) {
+                for (JsonNode linha : projecao) if (linha instanceof ObjectNode item) item.remove("diasComLancamento");
+            } else {
+                ObjectNode conteudo = objectMapper.createObjectNode();
+                conteudo.set("registros", projecao);
+                projecao = conteudo;
+            }
         }
-        JsonNode arvore = minimizarConteudo(projecao, filtro.tipo(), usuario);
+        if (periodo != null && projecao instanceof ObjectNode conteudo) {
+            conteudo.set("periodo", objectMapper.valueToTree(periodo));
+            boolean binario = filtro.formato() != FormatoEmissaoRelatorio.VISUALIZACAO;
+            boolean linhasNominaisNaVisualizacao = !binario && filtro.tipo() == TipoRelatorioAdministrativo.FREQUENCIA_CONSOLIDADA
+                    && (historico == null || documentoAnterior.path("identidadesLinhasFrequencia").asBoolean());
+            if (!periodo.semDiasConcluidos() && (binario || identidadeTemporal)) {
+                ObjectNode documento = conteudo.putObject("documento");
+                // Nas versões anteriores, a aparência gravada é a base da comparação.
+                documento.put("contratos", identificacao);
+                if (identidadeTemporal || documentoAnterior.path("contratosComExercicio").asBoolean()) {
+                    documento.put("contratosComExercicio", true);
+                }
+                if (identidadeTemporal) documento.put("identidadeTemporal", true);
+                if (binario) {
+                    if (filtro.lotacaoId() != null) {
+                        documento.put("lotacao", relatorioFrequencia.rotuloLotacaoSelecionada(filtro.lotacaoId()));
+                    }
+                    if (filtro.jornadaId() != null) {
+                        documento.put("turno", relatorioFrequencia.rotuloJornadaSelecionada(filtro.jornadaId()));
+                    }
+                    if (valor instanceof RelatorioFrequenciaConsolidadoDTO frequencia) {
+                        ObjectNode referencias = documento.putObject("vinculos");
+                        for (var linha : frequencia.registros()) {
+                            referencias.set(linha.chaveAlocacao(), objectMapper.valueToTree(linha.vinculosDocumento()));
+                        }
+                    }
+                }
+                if (linhasNominaisNaVisualizacao) documento.put("identidadesLinhasFrequencia", true);
+                if (identidadeTemporal && (binario || linhasNominaisNaVisualizacao)) {
+                    fotografarIdentidadesDasLinhas(conteudo, valor);
+                }
+            }
+        }
+        JsonNode arvore = minimizarConteudo(projecao, usuario);
+        // A comparação de uma emissão legada precisa da mesma representação
+        // numérica que gerou o seu hash. O contrato de leitura usa taxa nula.
+        if (periodo == null) representarTaxas(arvore, true);
         byte[] bytes;
         try {
             bytes = objectMapper.writeValueAsBytes(arvore);
         } catch (IOException e) {
             throw new IllegalStateException("Falha ao serializar o relatório administrativo.", e);
         }
-        return new ConteudoGerado(arvore, bytes, sha256(bytes), aviso);
+        return new ConteudoGerado(arvore, bytes, sha256(bytes), aviso, identificacao);
+    }
+
+    private void fotografarIdentidadesDasLinhas(ObjectNode conteudo, Object valor) {
+        JsonNode registros = conteudo.path("registros");
+        if (valor instanceof RelatorioFrequenciaConsolidadoDTO dto) {
+            for (int i = 0; i < dto.registros().size(); i++) {
+                ((ObjectNode) registros.get(i)).put(IDENTIDADE_CONTRATO_DOCUMENTO,
+                        dto.registros().get(i).identidadeContratoDocumento());
+            }
+        } else if (valor instanceof List<?> linhas) {
+            for (int i = 0; i < linhas.size(); i++) {
+                var item = (RelatorioAbsenteismoDTO) linhas.get(i);
+                ((ObjectNode) registros.get(i)).put(IDENTIDADE_CONTRATO_DOCUMENTO, item.identidadeContratoDocumento());
+            }
+        }
     }
 
     private RelatorioAdministrativoDTO completo(EmissaoRelatorioAdministrativo emissao, UsuarioAplicacao usuario) {
-        return new RelatorioAdministrativoDTO(paraMetadados(emissao, usuario),
-                minimizarConteudo(conteudo(emissao), emissao.getTipo(), usuario));
+        JsonNode snapshot = conteudo(emissao);
+        return new RelatorioAdministrativoDTO(paraMetadados(emissao, usuario, null, snapshot),
+                projetarConteudo(snapshot, emissao.getTipo(), usuario));
+    }
+
+    private JsonNode projetarConteudo(JsonNode arvore, TipoRelatorioAdministrativo tipo, UsuarioAplicacao usuario) {
+        if (arvore instanceof ObjectNode conteudo) conteudo.remove("documento");
+        JsonNode registros = arvore.isArray() ? arvore : arvore.path("registros");
+        registros.forEach(item -> {
+            if (!(item instanceof ObjectNode linha)) return;
+            JsonNode identidade = linha.remove(IDENTIDADE_CONTRATO_DOCUMENTO);
+            if (tipo != TipoRelatorioAdministrativo.FREQUENCIA_CONSOLIDADA) return;
+            String rotulo = identidade == null ? null : identidade.asText(null);
+            if (rotulo == null || rotulo.isBlank()) {
+                var id = linha.path("contratoId");
+                rotulo = id.isIntegralNumber() ? IdentificacaoContratualDocumento.rotulo(
+                        id.longValue(), linha.path("contrato").asText(null), null) : "Identificação não registrada";
+            }
+            linha.put("contrato", rotulo);
+        });
+        JsonNode resultado = representarTaxas(minimizarConteudo(arvore, usuario), false);
+        // O absenteísmo conserva a lista no contrato da API. A versão guarda
+        // sua estrutura completa, e o recorte também consta em metadados.
+        return tipo == TipoRelatorioAdministrativo.ABSENTEISMO && resultado.isObject()
+                ? resultado.path("registros") : resultado;
+    }
+
+    private JsonNode representarTaxas(JsonNode arvore, boolean legado) {
+        JsonNode registros = arvore.isArray() ? arvore : arvore.path("registros");
+        if (registros.isArray()) {
+            for (JsonNode registro : registros) {
+                if (registro instanceof ObjectNode item && item.has("taxaIndividual")
+                        && item.path("diasTrabalhaveis").asInt(-1) == 0) {
+                    if (legado) item.put("taxaIndividual", 0.0);
+                    else item.putNull("taxaIndividual");
+                }
+            }
+        }
+        return arvore;
     }
 
     /**
      * A árvore é criada nesta leitura; somente a representação autorizada muda.
      * O blob comprimido, o hash e o tamanho da emissão continuam intocados.
      */
-    private JsonNode minimizarConteudo(JsonNode arvore, TipoRelatorioAdministrativo tipo, UsuarioAplicacao usuario) {
+    private JsonNode minimizarConteudo(JsonNode arvore, UsuarioAplicacao usuario) {
         NivelExposicaoDadosPessoais nivel = minimizador.nivelPadrao(usuario);
         if (minimizador.completo(nivel)) return arvore;
-        JsonNode registros = tipo == TipoRelatorioAdministrativo.ABSENTEISMO ? arvore : arvore.path("registros");
+        JsonNode registros = arvore.isArray() ? arvore : arvore.path("registros");
         if (!registros.isArray()) return arvore;
         for (JsonNode registro : registros) {
             if (!(registro instanceof ObjectNode linha)) continue;
@@ -365,11 +550,11 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
     }
 
     private MetadadosEmissaoRelatorioDTO paraMetadados(EmissaoRelatorioAdministrativo e, UsuarioAplicacao usuario) {
-        return paraMetadados(e, usuario, null);
+        return paraMetadados(e, usuario, null, null);
     }
 
     private MetadadosEmissaoRelatorioDTO paraMetadados(EmissaoRelatorioAdministrativo e, UsuarioAplicacao usuario,
-                                                      Instant conhecidoAte) {
+                                                      Instant conhecidoAte, JsonNode snapshot) {
         // A emissão preservada pode ter sido superada depois do corte pedido.
         // Somente sua representação histórica muda; a entidade atual e o blob
         // continuam intocados, inclusive nas consultas dentro de uma transação.
@@ -388,7 +573,60 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
                 // política do leitor vale também para metadados, preservando a
                 // causa tipada, a prova persistida, o blob e o hash originais.
                 superacaoPosterior ? null : minimizador.restrito(e.getMotivoSuperacao(),
-                        minimizador.nivelPadrao(usuario)), e.getFonteConhecidaAte());
+                        minimizador.nivelPadrao(usuario)), e.getFonteConhecidaAte(), periodoDaEmissao(e),
+                filtroContratos(e, snapshot));
+    }
+
+    private MetadadosEmissaoRelatorioDTO.FiltroContratos filtroContratos(
+            EmissaoRelatorioAdministrativo emissao, JsonNode snapshot) {
+        JsonNode filtro = lerFiltros(emissao);
+        List<Long> ids = idsDoFiltro(emissao, filtro);
+        String identificacao = identificacaoGravada(filtro.path(IDENTIFICACAO_CONTRATOS), ids);
+        if (identificacao == null) {
+            JsonNode fotografia = snapshot == null ? conteudo(emissao) : snapshot;
+            identificacao = identificacaoGravada(fotografia.path("documento").path("contratos"), ids);
+        }
+        JsonNode idsGravados = filtro.path("contratoIds");
+        if (identificacao == null && ids.isEmpty() && idsGravados.isArray() && idsGravados.isEmpty()) {
+            identificacao = IdentificacaoContratualDocumento.TODOS_AUTORIZADOS;
+        }
+        return ids.isEmpty() && identificacao == null ? null
+                : new MetadadosEmissaoRelatorioDTO.FiltroContratos(ids, identificacao);
+    }
+
+    private JsonNode lerFiltros(EmissaoRelatorioAdministrativo emissao) {
+        String filtrosJson = emissao.getFiltrosJson();
+        if (filtrosJson == null || filtrosJson.isBlank()) return objectMapper.createObjectNode();
+        try {
+            return objectMapper.readTree(filtrosJson);
+        } catch (IOException e) {
+            throw new IllegalStateException("Filtros da emissão estão corrompidos.", e);
+        }
+    }
+
+    private static String identificacaoGravada(JsonNode no, List<Long> ids) {
+        String texto = no.textValue();
+        if (texto == null || texto.isBlank()) return null;
+        return !ids.isEmpty() && IdentificacaoContratualDocumento.TODOS_AUTORIZADOS.equals(texto.strip())
+                ? null : texto;
+    }
+
+    private static String rotuloFiltroHistorico(MetadadosEmissaoRelatorioDTO.FiltroContratos filtro) {
+        if (filtro == null) return "Identificação não registrada";
+        if (filtro.identificacao() != null) return filtro.identificacao();
+        return filtro.ids().stream().map(id -> "Contrato #" + id).collect(java.util.stream.Collectors.joining(", "))
+                + " (número e exercício não registrados)";
+    }
+
+    private List<Long> idsDoFiltro(EmissaoRelatorioAdministrativo emissao, JsonNode filtro) {
+        List<Long> ids = idsCsv(emissao.getContratoIdsCsv());
+        JsonNode idsGravados = filtro.path("contratoIds");
+        if (!ids.isEmpty() || !idsGravados.isArray()) return ids;
+        List<Long> preservados = new ArrayList<>();
+        for (var id : idsGravados) {
+            if (id.isIntegralNumber()) preservados.add(id.longValue());
+        }
+        return List.copyOf(preservados);
     }
 
     private UsuarioAplicacao usuarioLeitor() {
@@ -432,7 +670,7 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
 
     private FiltroNormalizado filtroDaEmissao(EmissaoRelatorioAdministrativo e) {
         return new FiltroNormalizado(e.getTipo(), e.getFormato(), e.getInicio(), e.getFim(),
-                idsCsv(e.getContratoIdsCsv()), e.getLotacaoId(), e.getJornadaId(), null);
+                idsDoFiltro(e, lerFiltros(e)), e.getLotacaoId(), e.getJornadaId(), null);
     }
 
     private EscopoSerie escopo(UsuarioAplicacao usuario) {
@@ -453,7 +691,7 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
     private void superar(EmissaoRelatorioAdministrativo e, CausaSuperacaoRelatorio causa, String motivo) {
         if (e.getEstado() == EstadoEmissaoRelatorio.SUPERADA) return;
         e.setEstado(EstadoEmissaoRelatorio.SUPERADA);
-        e.setSuperadaEm(Instant.now());
+        e.setSuperadaEm(relogio.instant());
         e.setCausaSuperacao(causa);
         e.setMotivoSuperacao(motivo);
         repositorio.save(e);
@@ -502,7 +740,13 @@ public class RelatorioAdministrativoServico implements com.example.siggtrat.diag
         return Arrays.stream(csv.split(",")).map(String::trim).filter(s -> !s.isBlank()).map(Long::valueOf).toList();
     }
 
-    private record ConteudoGerado(JsonNode json, byte[] bytes, String hash, AvisoRevisaoRelatorioDTO aviso) { }
+    public record DocumentoEmissao(MetadadosEmissaoRelatorioDTO metadados, String lotacao, String turno,
+            String contratos, boolean contratosComExercicio, boolean identidadeTemporal,
+            List<RelatorioFrequenciaConsolidadoDTO.Linha> frequencia,
+            List<RelatorioAbsenteismoDTO> absenteismo) { }
+
+    private record ConteudoGerado(JsonNode json, byte[] bytes, String hash, AvisoRevisaoRelatorioDTO aviso,
+                                  String identificacaoContratos) { }
     private record EscopoSerie(String chave, Long gestaoLocalId, Long superintendenciaId) { }
     private record FiltroPersistido(TipoRelatorioAdministrativo tipo, FormatoEmissaoRelatorio formato,
                                     LocalDate inicio, LocalDate fim, List<Long> contratoIds,

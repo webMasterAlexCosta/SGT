@@ -530,9 +530,11 @@ export interface ContratoFornecedorDTO {
 export interface ContratoOpcaoDTO {
   id: number | null;
   numeroContrato: string | null;
+  anoContrato?: number | null;
   descricao: string | null;
   ativo: boolean | null;
   quantidadeColaboradores: number | null;
+  identificacaoTemporal?: string | null;
 }
 
 export interface CorrecaoCnpjContratoDTO {
@@ -778,6 +780,7 @@ export interface EmpregadoFrequenciaDTO {
   turnoDescricao: string | null;
   turnoId: number | null;
   cargoNome: string | null;
+  vinculoContratualId?: number | null;
 }
 
 export interface EmpregadoListaBaseDTO {
@@ -1317,6 +1320,13 @@ export interface MetadadosEmissaoRelatorioDTO {
   causaSuperacao: CausaSuperacaoRelatorio | null;
   motivoSuperacao: string | null;
   fonteConhecidaAte: Instant | null;
+  periodo?: PeriodoFrequenciaDTO | null;
+  filtroContratos?: FiltroContratosEmissaoDTO | null;
+}
+
+export interface FiltroContratosEmissaoDTO {
+  ids: number[];
+  identificacao?: string | null;
 }
 
 export interface MeuPerfilDTO {
@@ -1480,8 +1490,8 @@ export interface PainelEfetivoDTOPontoDiario {
   pendentesLancamento: number;
   deficitContratual: number;
   excedenteContratual: number;
-  percentualCobertura: number;
-  percentualAtendimento: number;
+  percentualCobertura: number | null;
+  percentualAtendimento: number | null;
 }
 
 export interface PainelEfetivoDTOResumo {
@@ -1494,8 +1504,8 @@ export interface PainelEfetivoDTOResumo {
   pendentesLancamento: number;
   deficitContratual: number;
   excedenteContratual: number;
-  percentualCobertura: number;
-  percentualAtendimento: number;
+  percentualCobertura: number | null;
+  percentualAtendimento: number | null;
 }
 
 export interface PainelEfetivoDTODetalheContrato {
@@ -1509,8 +1519,8 @@ export interface PainelEfetivoDTODetalheContrato {
   pendentesLancamento: number;
   deficitContratual: number;
   excedenteContratual: number;
-  percentualCobertura: number;
-  percentualAtendimento: number;
+  percentualCobertura: number | null;
+  percentualAtendimento: number | null;
 }
 
 export interface PainelEfetivoDTODetalheDimensao {
@@ -1521,8 +1531,8 @@ export interface PainelEfetivoDTODetalheDimensao {
   presentes: number;
   ausentes: number;
   pendentesLancamento: number;
-  percentualCobertura: number;
-  percentualAtendimento: number;
+  percentualCobertura: number | null;
+  percentualAtendimento: number | null;
   efetivoPrevisto: number;
   deficitContratual: number;
   excedenteContratual: number;
@@ -1542,8 +1552,8 @@ export interface PainelEfetivoDTOLinhaDimensionada {
   presentes: number;
   ausentes: number;
   pendentesLancamento: number;
-  percentualCobertura: number;
-  percentualAtendimento: number;
+  percentualCobertura: number | null;
+  percentualAtendimento: number | null;
   efetivoPrevisto: number;
   deficitContratual: number;
   excedenteContratual: number;
@@ -1645,7 +1655,7 @@ export interface PainelGestaoDTOCoberturaFrequencia {
   empregadosEsperados: number;
   registrosEsperados: number;
   pendentes: number;
-  percentualCobertura: number;
+  percentualCobertura: number | null;
   presencas: number;
   ausencias: number;
   ausenciasJustificadas: number;
@@ -1669,8 +1679,8 @@ export interface PainelGestaoDTOAnalisePeriodo {
   repousosTrabalhados: number;
   empregadosComAusencia: number;
   empregadosComAusenciaRecorrente: number;
-  taxaPresenca: number;
-  taxaAbsenteismo: number;
+  taxaPresenca: number | null;
+  taxaAbsenteismo: number | null;
   ultimaAtualizacao: LocalDateTime | null;
 }
 
@@ -1680,13 +1690,13 @@ export interface PainelGestaoDTOComparativoPeriodo {
   registrosOperacionaisAnterior: number;
   ausenciasAnterior: number;
   repousosTrabalhadosAnterior: number;
-  taxaPresencaAnterior: number;
-  taxaAbsenteismoAnterior: number;
+  taxaPresencaAnterior: number | null;
+  taxaAbsenteismoAnterior: number | null;
   variacaoRegistrosOperacionais: number;
   variacaoAusencias: number;
   variacaoRepousosTrabalhados: number;
-  variacaoTaxaPresencaPp: number;
-  variacaoTaxaAbsenteismoPp: number;
+  variacaoTaxaPresencaPp: number | null;
+  variacaoTaxaAbsenteismoPp: number | null;
 }
 
 export interface PainelGestaoDTOPressaoOperacional {
@@ -1738,7 +1748,7 @@ export interface PainelGestaoDTOPadraoSemanal {
   dia: string | null;
   registrosOperacionais: number;
   ausencias: number;
-  taxaAbsenteismo: number;
+  taxaAbsenteismo: number | null;
 }
 
 export interface PainelGestaoDTOUnidadeGestao {
@@ -2251,7 +2261,7 @@ export interface RelatorioAbsenteismoDTO {
   atestados: number;
   dsrPerdido: number;
   spells: number;
-  taxaIndividual: number;
+  taxaIndividual: number | null;
   disrupcao: number;
   diasTrabalhaveis: number;
   minutosPrevistos: number;
@@ -2277,7 +2287,7 @@ export interface RelatorioAbsenteismoResumoDTO {
   totalColaboradores: number;
   diasTrabalhaveis: number;
   alertasDisrupcao: number;
-  taxaGeral: number;
+  taxaGeral: number | null;
   maioresTaxas: Array<RelatorioAbsenteismoDTO> | null;
   revisao: AvisoRevisaoRelatorioDTO | null;
   periodo: PeriodoAbsenteismoDTO | null;
@@ -2296,6 +2306,14 @@ export interface RelatorioFiltrosDTO {
   turnos: Array<JornadaResumoDTO> | null;
 }
 
+export interface PeriodoFrequenciaDTO {
+  inicio: CivilDate;
+  fim: CivilDate;
+  dataCorte: CivilDate | null;
+  semDiasConcluidos: boolean;
+  periodoParcial: boolean;
+}
+
 export interface RelatorioFrequenciaConsolidadoDTO {
   completo: boolean;
   calculoVersao: string | null;
@@ -2305,6 +2323,7 @@ export interface RelatorioFrequenciaConsolidadoDTO {
   registros: Array<RelatorioFrequenciaConsolidadoDTOLinha> | null;
   totais: RelatorioFrequenciaConsolidadoDTOTotais | null;
   revisao: AvisoRevisaoRelatorioDTO | null;
+  periodo?: PeriodoFrequenciaDTO | null;
 }
 
 export interface RelatorioFrequenciaConsolidadoDTOLinha {
@@ -2340,6 +2359,7 @@ export interface RelatorioFrequenciaConsolidadoDTODia {
   minutosPagaveis: number;
   calculoVersao: string | null;
   ocorrenciaSobreposta: boolean;
+  folgaRemuneradaAprovada?: boolean;
 }
 
 export interface RelatorioFrequenciaConsolidadoDTOTotais {
@@ -2373,6 +2393,7 @@ export interface RelatorioFrequenciaPaginaDTO {
   primeira: boolean;
   ultima: boolean;
   revisao: AvisoRevisaoRelatorioDTO | null;
+  periodo?: PeriodoFrequenciaDTO | null;
 }
 
 export interface RelatorioHorasDTO {

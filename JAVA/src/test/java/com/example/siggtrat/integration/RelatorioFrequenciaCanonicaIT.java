@@ -52,7 +52,7 @@ class RelatorioFrequenciaCanonicaIT extends PostgresIntegrationTestSupport {
         em.flush(); em.clear();
         var faixa = new com.example.siggtrat.repositorio.RelatorioFrequenciaEscalaRepositorio.FaixaResponsabilidade(
                 f.contrato.getId(), f.gestaoA.getId(), f.gestaoA.getSuperintendencia().getId(), JUNHO, JUNHO,
-                f.contrato.getNumeroContrato());
+                f.contrato.getNumeroContrato(), null, null);
         var escopo = new com.example.siggtrat.repositorio.RelatorioFrequenciaEscalaRepositorio.EscopoConsulta(
                 f.gestaoA.getId(), null, false, List.of(), List.of(faixa), k.plusNanos(nanosLimite));
         var contratos = List.of(f.contrato.getId());
@@ -119,6 +119,40 @@ class RelatorioFrequenciaCanonicaIT extends PostgresIntegrationTestSupport {
         assertEquals(1, resumo.faltas()); assertEquals(1, resumo.atestados());
         assertEquals(66.67, resumo.taxaGeral()); assertEquals(1, resumo.cobertura().diasPendentes());
         assertEquals(66.67, resumo.cobertura().percentual()); assertTrue(resumo.cobertura().provisorio());
+    }
+
+    @Test void plantaoNoturnoNaViradaFicaPendenteAteSalvarESomaNaDataDeInicio() {
+        var c = fixture(false, null, null, true);
+        LocalDate inicio = LocalDate.of(2025, 12, 31), janeiro = inicio.plusDays(1);
+        Clock durantePlantao = Clock.fixed(Instant.parse("2026-01-01T06:30:00Z"), ZoneOffset.UTC);
+        var periodo = com.example.siggtrat.dto.PeriodoFrequenciaDTO.apurar(inicio, janeiro, durantePlantao);
+        assertEquals(inicio, periodo.dataCorte());
+
+        autenticar(c.gestorA());
+        var contratos = List.of(c.contrato().getId());
+        var pendente = relatorios.gerar(inicio, periodo.dataCorte(), contratos, null, null);
+        var dia = pendente.registros().getFirst().diario().get(inicio.toString());
+        assertEquals("SEM_LANCAMENTO", dia.status());
+        assertEquals(480, dia.minutosPrevistos());
+        assertFalse(dia.lancado());
+        assertEquals(0, pendente.totais().faltas());
+        assertEquals(1, pendente.totais().semLancamento());
+
+        Frequencia r = frequencia(c, c.alocacaoA(), inicio, "PRESENCA");
+        r.setEntrada1("22:00"); r.setSaida1("06:00");
+        em.flush();
+        var dez = relatorios.gerarOficial(inicio, inicio, contratos, null, null);
+        var jan = relatorios.gerarOficial(janeiro, janeiro, contratos, null, null);
+        var ambos = relatorios.gerarOficial(inicio, janeiro, contratos, null, null);
+        assertEquals(480, dez.totais().minutosFisicos());
+        assertEquals(549, dez.totais().minutosPagaveis());
+        assertEquals(1, dez.totais().presencas());
+        assertEquals(0, jan.totais().diasLancados());
+        assertEquals(0, jan.totais().minutosFisicos());
+        assertEquals(1, ambos.totais().diasLancados());
+        assertEquals(dez.totais().minutosPagaveis(), ambos.totais().minutosPagaveis());
+        assertEquals(0, ambos.totais().faltas());
+        assertEquals(0, ambos.totais().semLancamento());
     }
 
     @Test void canonicidadeRespeitaEscopoDoDiaEDimensoesAntesDeContar() {
@@ -280,21 +314,26 @@ class RelatorioFrequenciaCanonicaIT extends PostgresIntegrationTestSupport {
     }
 
     private Fixture fixture(boolean transferido, Instant criadoVinculo, Instant criadaAlocacao) {
+        return fixture(transferido, criadoVinculo, criadaAlocacao, false);
+    }
+
+    private Fixture fixture(boolean transferido, Instant criadoVinculo, Instant criadaAlocacao, boolean noturno) {
         GestaoLocal a = gestao("Origem", "RA"), b = transferido ? gestao("Destino", "RB") : a;
         if (transferido) assertNotEquals(a.getSuperintendencia().getId(), b.getSuperintendencia().getId(),
                 "Origem e destino precisam manter escopos estaduais distintos.");
         Contrato c = new Contrato(); c.setNumeroContrato("CAN-" + UUID.randomUUID()); c.setAnoContrato(2026);
-        c.setDataInicio(LocalDate.of(2026, 1, 1)); c.setDataFim(LocalDate.of(2026, 12, 31));
-        c.setEstadoNegocial(EstadoNegocialContrato.PUBLICADO); c.setPublicadoEm(Instant.parse("2026-01-01T00:00:00Z"));
+        LocalDate inicioContrato = LocalDate.of(noturno ? 2025 : 2026, 1, 1);
+        c.setDataInicio(inicioContrato); c.setDataFim(LocalDate.of(2026, 12, 31));
+        c.setEstadoNegocial(EstadoNegocialContrato.PUBLICADO); c.setPublicadoEm(inicioContrato.atStartOfDay(ZONA).toInstant());
         c.setGestaoLocal(b); em.persist(c); versao(c, a, 1, c.getDataInicio());
         if (transferido) versao(c, b, 2, JULHO);
         Pessoa p = new Pessoa(); p.setNome("Pessoa canônica de relatório"); p.setCpf("98765432100"); em.persist(p);
         VinculoContratual v = new VinculoContratual(); v.setPessoa(p); v.setContrato(c);
-        v.setDataInicio(LocalDate.of(2026, 6, 1)); v.setMatricula("M-CAN");
+        v.setDataInicio(noturno ? LocalDate.of(2025, 12, 31) : LocalDate.of(2026, 6, 1)); v.setMatricula("M-CAN");
         if (criadoVinculo != null) org.springframework.test.util.ReflectionTestUtils.setField(v, "criadoEm", criadoVinculo);
         em.persist(v);
-        AlocacaoVinculo aa = alocacao(v, a, v.getDataInicio(), transferido ? JUNHO : null, criadaAlocacao);
-        AlocacaoVinculo ab = transferido ? alocacao(v, b, JULHO, null, criadaAlocacao) : aa;
+        AlocacaoVinculo aa = alocacao(v, a, v.getDataInicio(), transferido ? JUNHO : null, criadaAlocacao, noturno);
+        AlocacaoVinculo ab = transferido ? alocacao(v, b, JULHO, null, criadaAlocacao, noturno) : aa;
         // O contexto mínimo de persistência não executa InicializadorDados.
         // A fixture fornece o catálogo completo usado pela projeção, sem
         // depender de outra classe ter carregado dados no mesmo PostgreSQL.
@@ -324,10 +363,20 @@ class RelatorioFrequenciaCanonicaIT extends PostgresIntegrationTestSupport {
         Lotacao l = new Lotacao(nome + " " + g.getNome()); l.setGestaoLocal(g); em.persist(l); return l;
     }
     private AlocacaoVinculo alocacao(VinculoContratual v, GestaoLocal g, LocalDate inicio, LocalDate fim, Instant criadaEm) {
+        return alocacao(v, g, inicio, fim, criadaEm, false);
+    }
+
+    private AlocacaoVinculo alocacao(VinculoContratual v, GestaoLocal g, LocalDate inicio, LocalDate fim,
+            Instant criadaEm, boolean noturno) {
         Jornada j = new Jornada(); j.setDescricao("Turno " + g.getNome()); j.setGestaoLocal(g);
-        for (DayOfWeek dia : List.of(DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY)) {
+        for (DayOfWeek dia : DayOfWeek.values()) {
             JornadaDiaSemana d = new JornadaDiaSemana(); d.setJornada(j); d.setDiaSemana(dia);
-            d.setEntrada1("08:00"); d.setSaida1("12:00"); d.setEntrada2("13:00"); d.setSaida2("17:00");
+            boolean trabalho = dia == DayOfWeek.WEDNESDAY || (!noturno && dia == DayOfWeek.TUESDAY);
+            d.setDiaTrabalho(trabalho);
+            if (trabalho) {
+                d.setEntrada1(noturno ? "22:00" : "08:00"); d.setSaida1(noturno ? "06:00" : "12:00");
+                if (!noturno) { d.setEntrada2("13:00"); d.setSaida2("17:00"); }
+            }
             j.getDias().add(d);
         }
         em.persist(j);
@@ -371,7 +420,8 @@ class RelatorioFrequenciaCanonicaIT extends PostgresIntegrationTestSupport {
         h.setLotacao(lotacao); h.setJornada(f.alocacaoA.getJornada()); h.setCargo(f.alocacaoA.getCargo());
         h.setDataInicio(f.vinculo.getDataInicio().atStartOfDay(ZONA));
         h.setGestaoLocalSnapshotId(f.gestaoA.getId()); h.setSuperintendenciaSnapshotId(f.gestaoA.getSuperintendencia().getId());
-        h.setJornadaSnapshotMinutosDia("TUESDAY:480;WEDNESDAY:480"); em.persist(h);
+        h.setJornadaSnapshotMinutosDia("MONDAY:0;TUESDAY:480;WEDNESDAY:480;THURSDAY:0;FRIDAY:0;SATURDAY:0;SUNDAY:0");
+        em.persist(h);
     }
     private record Fixture(GestaoLocal gestaoA, GestaoLocal gestaoB, Contrato contrato, VinculoContratual vinculo,
                            AlocacaoVinculo alocacaoA, AlocacaoVinculo alocacaoB, Empregado empregado,

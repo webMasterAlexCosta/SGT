@@ -13,12 +13,21 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.HexFormat;
+import java.util.zip.GZIPOutputStream;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -58,9 +67,15 @@ class RelatorioAdministrativoServicoEtapa11Test {
             if (e.getId() == null) ReflectionTestUtils.setField(e, "id", ids.incrementAndGet());
             return e;
         });
-        servico = new RelatorioAdministrativoServico(repositorio, fonte, pendencias, acesso,
-                mock(RegistroAuditoriaServico.class), new ObjectMapper().findAndRegisterModules(),
-                new MinimizadorDadosPessoaisServico(), mock(com.example.siggtrat.servico.InvalidacaoCacheServico.class));
+        servico = comRelogio("2026-09-01T03:01:00Z");
+    }
+
+    private RelatorioAdministrativoServico comRelogio(String instante) {
+        return new RelatorioAdministrativoServico(repositorio, fonte, pendencias, acesso,
+                mock(RegistroAuditoriaServico.class), new ObjectMapper().findAndRegisterModules()
+                        .disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS),
+                new MinimizadorDadosPessoaisServico(), mock(InvalidacaoCacheServico.class),
+                Clock.fixed(Instant.parse(instante), ZoneOffset.UTC));
     }
 
     @Test
@@ -147,19 +162,77 @@ class RelatorioAdministrativoServicoEtapa11Test {
     }
 
     @Test
-    void hashFormalDeAbsenteismoMantemContratoAnteriorSemCoberturaOperacional() throws Exception {
+    void primeiroDiaMostraSemBaseERecusaEmissaoMesmoNoFimDoExpediente() {
+        var servico = comRelogio("2026-08-01T20:15:00Z");
+        for (var tipo : TipoRelatorioAdministrativo.values()) {
+            var r = new EmissaoRelatorioRequisicao(tipo, FormatoEmissaoRelatorio.VISUALIZACAO,
+                    LocalDate.of(2026, 8, 1), LocalDate.of(2026, 8, 31), List.of(10L), null, null, "primeiro-dia");
+            var previa = servico.previsualizar(r);
+            assertThat(previa.metadados().periodo().semDiasConcluidos()).isTrue();
+            assertThat(previa.metadados().estado()).isNull();
+            assertThat(previa.conteudo().path("registros").size()).isZero();
+            var erro = assertThrows(org.springframework.web.server.ResponseStatusException.class, () -> servico.emitir(r));
+            assertThat(erro.getStatusCode().value()).isEqualTo(409);
+            assertThat(erro.getReason()).contains("Sem base");
+        }
+        verify(fonte, never()).bloquearFontesParaEmissao(any());
+        verify(repositorio, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void corteEmBrasiliaFicaGravadoEConservadoNaReleituraENaComparacao() {
+        LocalDate inicio = LocalDate.of(2026, 8, 1), corte = LocalDate.of(2026, 8, 30);
+        // Em Brasília ainda é 31/08, então o último dia concluído é 30/08.
+        var servico = comRelogio("2026-09-01T02:59:00Z");
+        when(repositorio.findTopByChaveSerieOrderByNumeroVersaoDescIdDesc(anyString())).thenReturn(Optional.empty());
+        var criada = servico.emitir(requisicao("mes-parcial"));
+        verify(fonte).gerar(eq(inicio), eq(corte), eq(List.of(10L)), isNull(), isNull());
+        assertThat(criada.metadados().periodo().periodoParcial()).isTrue();
+        assertThat(criada.conteudo().path("periodo").path("dataCorte").asText()).isEqualTo(corte.toString());
+        var captor = ArgumentCaptor.forClass(EmissaoRelatorioAdministrativo.class);
+        verify(repositorio).saveAndFlush(captor.capture());
+        var gravada = captor.getValue();
+        when(repositorio.findById(gravada.getId())).thenReturn(Optional.of(gravada));
+        var aposAVirada = comRelogio("2026-09-01T03:01:00Z");
+        assertThat(aposAVirada.obter(gravada.getId())).isEqualTo(criada);
+        assertThat(aposAVirada.compararComVigente(gravada.getId()).alterado()).isFalse();
+        verify(fonte, times(2)).gerar(eq(inicio), eq(corte), eq(List.of(10L)), isNull(), isNull());
+        assertThat(aposAVirada.previsualizar(requisicao("mes-fechado")).metadados().periodo().periodoParcial()).isFalse();
+    }
+
+    @Test
+    void acervoLegadoPreservaHashEComparacaoERenderizaTaxaSemBase() throws Exception {
         LocalDate de = LocalDate.of(2026, 8, 1), ate = LocalDate.of(2026, 8, 31);
         var linha = new RelatorioAbsenteismoDTO(7L, "Nome de ensaio", "Posto", "Base", "Diurno",
-                1, 1, 0, 1, 10.0, 2.0, 20, 9600, 6);
+                0, 0, 0, 0, null, 0.0, 0, 0, 0);
         when(fonte.gerarAbsenteismo(eq(de), eq(ate), eq(List.of(10L)), isNull(), isNull())).thenReturn(List.of(linha));
-        var anterior = "[{\"empregadoId\":7,\"nome\":\"Nome de ensaio\",\"cargo\":\"Posto\",\"lotacao\":\"Base\","
-                + "\"turno\":\"Diurno\",\"faltas\":1,\"atestados\":1,\"dsrPerdido\":0,\"spells\":1,\"taxaIndividual\":10.0,"
-                + "\"disrupcao\":2.0,\"diasTrabalhaveis\":20,\"minutosPrevistos\":9600}]";
-        var previa = servico.previsualizar(new EmissaoRelatorioRequisicao(TipoRelatorioAdministrativo.ABSENTEISMO,
-                FormatoEmissaoRelatorio.VISUALIZACAO, de, ate, List.of(10L), null, null, null));
-        assertThat(previa.conteudo().toString()).isEqualTo(anterior);
-        assertThat(previa.metadados().hashConteudo()).isEqualTo(java.util.HexFormat.of().formatHex(
-                java.security.MessageDigest.getInstance("SHA-256").digest(anterior.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        var r = new EmissaoRelatorioRequisicao(TipoRelatorioAdministrativo.ABSENTEISMO,
+                FormatoEmissaoRelatorio.VISUALIZACAO, de, ate, List.of(10L), null, null, "prova-legada");
+        when(repositorio.findTopByChaveSerieOrderByNumeroVersaoDescIdDesc(anyString())).thenReturn(Optional.empty());
+        servico.emitir(r);
+        var captor = ArgumentCaptor.forClass(EmissaoRelatorioAdministrativo.class);
+        verify(repositorio).saveAndFlush(captor.capture());
+        var legado = captor.getValue();
+        var jsonAnterior = """
+                [{"empregadoId":7,"nome":"Nome de ensaio","cargo":"Posto","lotacao":"Base","turno":"Diurno","faltas":0,"atestados":0,"dsrPerdido":0,"spells":0,"taxaIndividual":0.0,"disrupcao":0.0,"diasTrabalhaveis":0,"minutosPrevistos":0}]
+                """.strip();
+        byte[] bytes = jsonAnterior.getBytes(StandardCharsets.UTF_8);
+        var buffer = new ByteArrayOutputStream();
+        try (var gzip = new GZIPOutputStream(buffer)) { gzip.write(bytes); }
+        byte[] snapshot = buffer.toByteArray();
+        String hash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes));
+        legado.setDataCorte(null);
+        legado.setConteudoSnapshotGzip(snapshot);
+        legado.setHashConteudo(hash);
+        when(repositorio.findById(legado.getId())).thenReturn(Optional.of(legado));
+
+        var leitura = servico.obter(legado.getId());
+        assertThat(leitura.metadados().periodo()).isNull();
+        assertThat(leitura.metadados().hashConteudo()).isEqualTo(hash);
+        assertThat(leitura.conteudo().isArray()).isTrue();
+        assertThat(leitura.conteudo().get(0).path("taxaIndividual").isNull()).isTrue();
+        assertThat(servico.compararComVigente(legado.getId()).alterado()).isFalse();
+        assertThat(legado.getConteudoSnapshotGzip()).containsExactly(snapshot);
     }
 
     private EmissaoRelatorioRequisicao requisicao(String chave) {

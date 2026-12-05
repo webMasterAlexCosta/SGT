@@ -20,7 +20,7 @@ public record PeriodoAbsenteismoDTO(LocalDate inicio, LocalDate fim, LocalDate d
     }
 
     public static PeriodoAbsenteismoDTO apurar(LocalDate inicio, LocalDate fim, LocalDate corteSolicitado, Clock relogio) {
-        LocalDate ultimoCompleto = LocalDate.now(relogio.withZone(RelogioSistema.ZONA)).minusDays(1);
+        LocalDate ultimoCompleto = RelogioSistema.ultimoDiaConcluido(relogio);
         if (corteSolicitado != null && corteSolicitado.isAfter(ultimoCompleto)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "A data de corte não pode incluir hoje ou um dia futuro no horário de Brasília.");

@@ -2,7 +2,7 @@ import { mensagemFalha } from "../../../../core/http/mensagemFalha";
 import { observarFalha } from '../../../../core/http/falhaObservada';
 import type * as DTO from '../../../../contracts/java';
 import type { FrequencyRow, FrequencyContext, FrequencyEmployee, PartialAttendanceState, SubmissionProgress, UserFrequencyScope } from '../../../../contracts/frequencia';
-import type { ContractView, LocationView, ShiftSummaryView } from '../../../../contracts/opcoes-apresentacao';
+import type { LocationView, ShiftSummaryView } from '../../../../contracts/opcoes-apresentacao';
 import type { RequestOptions } from '../../../../core/http/types';
 type QueryOperation = ReturnType<ReturnType<typeof useConsultaVigente>['iniciar']>;
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef, useDeferredValue } from "react";
@@ -20,7 +20,8 @@ import {
   podeAcessarFrequenciaDiaria,
   podeVisualizarFrequencia,
 } from "../../../../core/security/roles.ts";
-import { ServicoContrato } from "../../../../services/admin/ServicoContrato.ts";
+import { contratosComSelecao } from "../../../../core/formatters/contratoRelatorio";
+import { useOpcoesContratoFrequencia } from "../../hooks/useOpcoesContratoFrequencia";
 import { ServicoJornada } from "../../../../services/admin/ServicoJornada.ts";
 import { ServicoLotacao } from "../../../../services/admin/ServicoLotacao.ts";
 import { ServicoEmpregado } from "../../../../services/rh/ServicoEmpregado.ts";
@@ -50,12 +51,8 @@ const TAMANHO_PAGINA_GRADE = 5;
 
 const extrairMensagemErro = mensagemFalha;
 
-interface CatalogoFrequencia {
+interface CatalogoSessaoFrequencia {
   lotacoes: LocationView[];
-  contratos: ContractView[];
-}
-
-interface CatalogoSessaoFrequencia extends CatalogoFrequencia {
   chaveSessao: string;
   jornadas: DTO.JornadaDTO[];
 }
@@ -82,15 +79,7 @@ interface FechamentoExibido {
 
 type ValidadeDataFrequencia = { valid: true; reason: "" } | { valid: false; reason: "invalid" | "future" };
 
-const CATALOGO_VAZIO: CatalogoSessaoFrequencia = { chaveSessao: "", lotacoes: [], contratos: [], jornadas: [] };
-
-async function listarCatalogoConsultaFrequencia(opcoes: RequestOptions): Promise<CatalogoFrequencia> {
-  const [lotacoes, contratos] = await Promise.all([
-    ServicoLotacao.listarTodos({ size: CONFIG.PAGINATION_MAX_SIZE }, opcoes),
-    ServicoContrato.listarTodos(opcoes),
-  ]);
-  return { lotacoes, contratos };
-}
+const CATALOGO_VAZIO: CatalogoSessaoFrequencia = { chaveSessao: "", lotacoes: [], jornadas: [] };
 
 const numeroPositivoOuNulo = (valor: (string)) => {
   const numero = Number(valor);
@@ -143,7 +132,7 @@ export const useLogicaFrequencia = () => {
   const intencaoCriacaoFechamentoRef = useRef<{ contexto: string; chaveIdempotencia: string } | null>(null);
 
   const [catalogo, setCatalogo] = useState<CatalogoSessaoFrequencia>(CATALOGO_VAZIO);
-  const { contratos: contratosBaixados, lotacoes: lotacoesGeraisBaixadas, jornadas: jornadasGlobaisBaixadas } =
+  const { lotacoes: lotacoesGeraisBaixadas, jornadas: jornadasGlobaisBaixadas } =
     catalogo.chaveSessao === chaveSessao ? catalogo : CATALOGO_VAZIO;
   const jornadasPorId = useMemo(
     () => new Map(jornadasGlobaisBaixadas.map((jornada) => [String(jornada.id), jornada])),
@@ -151,6 +140,11 @@ export const useLogicaFrequencia = () => {
   );
 
   const [contratosSelecionadosPeloUsuario, setContratosSelecionadosPeloUsuario] = useState<string[]>([]);
+  const opcoesContratos = useOpcoesContratoFrequencia(dataReferenciaAtiva, chaveSessao, podeConsultarFrequencias);
+  const contratosBaixados = useMemo(() =>
+    contratosComSelecao(opcoesContratos.filter(contrato => contrato.ativo === true), contratosSelecionadosPeloUsuario),
+    [opcoesContratos, contratosSelecionadosPeloUsuario],
+  );
   const [lotacaoSelecionadaPeloUsuario, setLotacaoSelecionadaPeloUsuario] = useState("");
   const [turnoSelecionadoPeloUsuario, setTurnoSelecionadoPeloUsuario] = useState("");
   const [termoDeBuscaDigitado, setTermoDeBuscaDigitado] = useState("");
@@ -257,15 +251,15 @@ export const useLogicaFrequencia = () => {
       try {
         const opcoes: RequestOptions = { signal: consulta.signal };
         const jornadasDoUsuario = ServicoJornada.listarTodos(opcoes);
-        const [dados, jornadas] = await Promise.all([
-          somenteConsultaGerencial ? listarCatalogoConsultaFrequencia(opcoes) : ServicoEmpregado.buscarDadosAuxiliaresFrequencia(opcoes),
+        const parametros = { size: CONFIG.PAGINATION_MAX_SIZE };
+        const [lotacoes, jornadas] = await Promise.all([
+          somenteConsultaGerencial ? ServicoLotacao.listarTodos(parametros, opcoes) : ServicoLotacao.listar(parametros, opcoes),
           somenteConsultaGerencial ? jornadasDoUsuario : jornadasDoUsuario.catch(() => []),
         ]);
         if (!consulta.atual()) return;
         setCatalogo({
           chaveSessao,
-          contratos: (Array.isArray(dados?.contratos) ? dados.contratos : []).filter((c) => c.ativo === true),
-          lotacoes: Array.isArray(dados?.lotacoes) ? dados.lotacoes : [],
+          lotacoes,
           jornadas,
         });
       } catch (erroOriginal) {
@@ -420,8 +414,9 @@ export const useLogicaFrequencia = () => {
       ...logFrequencia,
       jaSalvo: Boolean(logFrequencia),
     });
-    const vinculoContratualId = possuiIdentidadeCanonicaFrequencia(logFrequencia)
-      ? Number(logFrequencia?.vinculoContratualId) : null;
+    const identidadeDaLinha = logFrequencia ?? emp;
+    const vinculoContratualId = possuiIdentidadeCanonicaFrequencia(identidadeDaLinha)
+      ? Number(identidadeDaLinha.vinculoContratualId) : null;
 
     const linhaBase = {
       empregadoId: emp.id,
@@ -429,7 +424,7 @@ export const useLogicaFrequencia = () => {
       vinculoContratualId,
       identidadeCanonicaDisponivel: Boolean(vinculoContratualId),
       resolucaoCanonicaPermitida: eGestorGestaoLocal && !vinculoContratualId,
-      nome: emp.nome,
+      nome: emp.nome ?? "Nome não comprovado para a data",
       cpf: emp.cpf,
       matricula: emp.matricula,
       indiceBusca: criarIndiceBusca(emp),

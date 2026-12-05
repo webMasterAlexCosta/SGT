@@ -23,6 +23,11 @@ export const ServicoContrato = Object.freeze({
   obterOpcoes: async (options: RequestOptions = {}) =>
     extrairLista(await requisitar<Array<DTO.ContratoOpcaoDTO>>({ method: 'GET', url: `${endpoint}/opcoes`, ...options })),
 
+  obterOpcoesFrequencia: async (dataRef: string, options: RequestOptions = {}) =>
+    extrairLista(await requisitar<DTO.ContratoOpcaoDTO[]>({
+      method: 'GET', url: `${endpoint}/opcoes-frequencia`, params: { dataRef }, ...options,
+    })),
+
   buscarPorId: async (id: ResourceIdentifierInput, options: RequestOptions = {}) =>
     { id = exigirIdentificadorRota(id); return requisitar<DTO.ContratoDTO>({ method: 'GET', url: `${endpoint}/${id}`, ...options }); },
 

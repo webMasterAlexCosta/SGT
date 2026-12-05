@@ -235,6 +235,7 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
                     return new ContratoOpcaoDTO(
                         c.getId(),
                         foto == null ? c.getNumeroContrato() : foto.numeroContrato(),
+                        foto == null ? c.getAnoContrato() : foto.anoContrato(),
                         foto == null ? c.getDescricao() : foto.descricao(),
                         habilitacoes.getOrDefault(c.getId(), c.getHabilitacaoAdministrativa())
                                 == HabilitacaoAdministrativaContrato.ATIVO,
@@ -242,6 +243,30 @@ public class ContratoServico implements com.example.siggtrat.diagnostico.Diagnos
                     );
                 })
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<ContratoOpcaoDTO> obterOpcoesFrequencia(LocalDate dataRef) {
+        UsuarioAplicacao user = acessoOrganizacionalServico.usuarioAtual();
+        acessoOrganizacionalServico.exigirConsultaFrequencia(user);
+        acessoOrganizacionalServico.exigirConsultaContrato(user);
+
+        List<Contrato> contratos = contratosNoEscopoAtual(user);
+        var leitura = carregarLeitura(contratos);
+        var habilitacoes = habilitacoesAdministrativasAtuais(contratos, leitura);
+        Instant conhecido = Instant.now();
+        return contratos.stream().map(contrato -> {
+            Long id = contrato.getId();
+            GestaoLocal gestaoNaData = gestaoContratoTemporal.gestaoEm(contrato, dataRef, conhecido, leitura);
+            var foto = acessoOrganizacionalServico.podeAcessarGestaoLocal(user, gestaoNaData)
+                    ? motorTemporalContratoServico.versaoComprovadaNoDia(contrato, dataRef, conhecido, leitura)
+                    : null;
+            String numero = foto == null ? null : foto.numeroContrato();
+            Integer ano = foto == null ? null : foto.anoContrato();
+            return new ContratoOpcaoDTO(id, numero, ano, foto == null ? null : foto.descricao(),
+                    habilitacoes.get(id) == HabilitacaoAdministrativaContrato.ATIVO, null,
+                    IdentificacaoContratualDocumento.rotulo(id, numero, ano));
+        }).toList();
     }
 
     private List<Contrato> contratosNoEscopoAtual(UsuarioAplicacao user) {

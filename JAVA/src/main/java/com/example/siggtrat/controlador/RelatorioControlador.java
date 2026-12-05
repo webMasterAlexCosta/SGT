@@ -1,6 +1,7 @@
 package com.example.siggtrat.controlador;
 
 import com.example.siggtrat.dto.ExportacaoRelatorioStatusDTO;
+import com.example.siggtrat.dto.PeriodoFrequenciaDTO;
 import com.example.siggtrat.dto.RelatorioAbsenteismoDTO;
 import com.example.siggtrat.dto.RelatorioAbsenteismoPaginaDTO;
 import com.example.siggtrat.dto.RelatorioAbsenteismoResumoDTO;
@@ -12,6 +13,7 @@ import com.example.siggtrat.dto.RelatorioTerceirizadosDTO;
 import com.example.siggtrat.servico.RelatorioConsultaServico;
 import com.example.siggtrat.servico.RelatorioExportacaoAssincronaServico;
 import com.example.siggtrat.servico.RelatorioExportacaoServico;
+import com.example.siggtrat.utilitario.RelogioSistema;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.UUID;
@@ -63,40 +66,45 @@ public class RelatorioControlador implements com.example.siggtrat.diagnostico.Di
     public ResponseEntity<RelatorioFrequenciaConsolidadoDTO> frequenciaConsolidada(
             @RequestParam LocalDate inicio,
             @RequestParam LocalDate fim,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) List<Long> contratoIds,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId) {
-        return ResponseEntity.ok(servico.frequenciaConsolidada(inicio, fim, contratoIds, lotacaoId, jornadaId));
+        return ResponseEntity.ok(servico.frequenciaConsolidada(periodoFrequencia(inicio, fim, dataCorte),
+                contratoIds, lotacaoId, jornadaId));
     }
 
     @GetMapping("/frequencia-consolidada/paginada")
     public ResponseEntity<RelatorioFrequenciaPaginaDTO> frequenciaConsolidadaPaginada(
             @RequestParam LocalDate inicio,
             @RequestParam LocalDate fim,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) List<Long> contratoIds,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId,
             @RequestParam(defaultValue = "0") Integer page,
             @RequestParam(defaultValue = "100") Integer size) {
         return ResponseEntity.ok(servico.frequenciaConsolidadaPaginada(
-                inicio, fim, contratoIds, lotacaoId, jornadaId, page, size));
+                periodoFrequencia(inicio, fim, dataCorte), contratoIds, lotacaoId, jornadaId, page, size));
     }
 
     @GetMapping("/frequencia-consolidada/exportacao")
     public ResponseEntity<StreamingResponseBody> exportarFrequenciaConsolidada(
             @RequestParam LocalDate inicio, @RequestParam LocalDate fim,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) List<Long> contratoIds,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId,
             @RequestParam(defaultValue = "XLSX") String formato) {
         String tipo = validarFormato(formato);
-        var contexto = exportacaoServico.criarContextoFrequencia(contratoIds, lotacaoId, jornadaId);
+        var periodo = periodoFrequencia(inicio, fim, dataCorte);
+        var contexto = exportacaoServico.criarContextoFrequencia(contratoIds, lotacaoId, jornadaId).comPeriodo(periodo);
         String nome = exportacaoServico.nomeArquivoFrequencia(contexto, tipo);
         StreamingResponseBody corpo = output -> {
             if ("PDF".equals(tipo)) {
-                exportacaoServico.exportarFrequenciaPdf(output, inicio, fim, contratoIds, lotacaoId, jornadaId);
+                exportacaoServico.exportarFrequenciaPdf(output, inicio, fim, contratoIds, lotacaoId, jornadaId, contexto);
             } else {
-                exportacaoServico.exportarFrequenciaXlsx(output, inicio, fim, contratoIds, lotacaoId, jornadaId);
+                exportacaoServico.exportarFrequenciaXlsx(output, inicio, fim, contratoIds, lotacaoId, jornadaId, contexto);
             }
         };
         return respostaDownload(corpo, nome, tipo);
@@ -105,13 +113,19 @@ public class RelatorioControlador implements com.example.siggtrat.diagnostico.Di
     @PostMapping("/frequencia-consolidada/exportacao/solicitacao")
     public ResponseEntity<ExportacaoRelatorioStatusDTO> solicitarExportacaoFrequencia(
             @RequestParam LocalDate inicio, @RequestParam LocalDate fim,
+            @RequestParam(required = false) LocalDate dataCorte,
             @RequestParam(required = false) List<Long> contratoIds,
             @RequestParam(required = false) Long lotacaoId,
             @RequestParam(required = false) Long jornadaId,
             @RequestParam(defaultValue = "XLSX") String formato,
             @RequestParam(required = false) Long totalEstimado) {
         return ResponseEntity.accepted().body(exportacaoAssincronaServico.solicitarFrequencia(
-                inicio, fim, contratoIds, lotacaoId, jornadaId, formato, totalEstimado));
+                periodoFrequencia(inicio, fim, dataCorte), contratoIds, lotacaoId, jornadaId, formato, totalEstimado));
+    }
+
+    private PeriodoFrequenciaDTO periodoFrequencia(LocalDate inicio, LocalDate fim, LocalDate dataCorte) {
+        return PeriodoFrequenciaDTO.apurar(inicio, fim, dataCorte,
+                Clock.system(RelogioSistema.ZONA));
     }
 
     @GetMapping("/terceirizados/consolidado")

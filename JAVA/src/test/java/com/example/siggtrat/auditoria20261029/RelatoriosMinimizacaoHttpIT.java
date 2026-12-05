@@ -49,10 +49,12 @@ class RelatoriosMinimizacaoHttpIT extends AuditoriaHttpSuporte {
                         "A auditoria não recebe CPF integral."));
         if (rota.startsWith("terceirizados")) {
             String cpf = linhasLocais.get(0).path("cpf").asText();
-            String matricula = linhasLocais.get(0).path("matricula").asText();
-            assertFalse(cpf.isBlank()); assertFalse(matricula.isBlank());
+            assertFalse(cpf.isBlank());
             assertEquals("***.***.***-" + cpf.substring(cpf.length() - 2), linha.path("cpf").asText());
-            assertEquals("*".repeat(matricula.length() - 2) + matricula.substring(matricula.length() - 2), linha.path("matricula").asText());
+            assertTrue(linhasLocais.get(0).path("matricula").isNull(),
+                    "A projeção canônica de Empregado tem matrícula nula.");
+            assertTrue(linha.path("matricula").isNull(),
+                    "A projeção de auditoria preserva o nulo JSON da matrícula.");
         }
         if (rota.equals("frequencia-consolidada")) {
             assertEquals(local.path("totais"), institucional.path("totais"));

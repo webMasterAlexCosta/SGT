@@ -1,3 +1,4 @@
+import { textoPercentual } from "../../percentuais";
 import type * as DTO from '../../../../contracts/java';
 import type { CoverageView, ManagementPanelView, IndicatorHelp, SummaryItem, ChartTooltipProps } from '../../../../contracts/painel';
 import React, { useState } from "react";
@@ -29,7 +30,7 @@ import estilos from "./index.module.css";
 import { BotaoAjudaPainel, BotaoExpandirPainel, ModalAjudaIndicador, ModalPainel } from "../ModalPainel/index.tsx";
 
 const numero = (valor: (unknown) | (number) | (number | undefined) | (string | number | undefined)) => new Intl.NumberFormat("pt-BR").format(Number(valor || 0));
-const percentual = (valor: number | null | undefined) => valor === null ? "Sem base" : `${Number(valor || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+const percentual = (valor: number | null | undefined) => textoPercentual(valor, 1);
 const dataBr = (valor: (`${number}-${number}-${number}` | null | undefined) | (string)) => valor ? new Intl.DateTimeFormat("pt-BR").format(new Date(`${valor}T12:00:00`)) : "—";
 
 const classeSaldo = (valor: (number | undefined) | (number | null)) => Number(valor || 0) < 0 ? estilos.valorCritico : estilos.valorNormal;
@@ -237,7 +238,7 @@ export const ResumoExecutivo = ({ dados, indicadorEfetivo }: { dados?: Managemen
   const integridade = dados?.integridade || {};
   const resumoEfetivoOperacional = indicadorEfetivo?.dados?.resumoAtual || null;
   const contextoEfetivoOperacional = indicadorEfetivo?.contexto || {};
-  const coberturaAlocados = Number(resumoEfetivoOperacional?.percentualCobertura || 0);
+  const coberturaAlocados = resumoEfetivoOperacional?.percentualCobertura;
   const temOperacionais = Number(periodo.registrosOperacionais || 0) > 0;
   const ausenciasPeriodo = Number(periodo.faltasNaoJustificadas || 0)
     + Number(periodo.atestados || 0)

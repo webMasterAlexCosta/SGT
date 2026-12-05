@@ -1,7 +1,13 @@
 import type { PainelAnaliticoDTO } from '../../../../contracts/painel-analitico';
 import { baixarArquivoXlsx } from '../../../../core/export/xlsx';
 import { obterGeracaoSessao, sessaoAtual } from '../../../../core/security/geracaoSessao';
-import { intervalo } from './formatos';
+import { incluiDiaEmAndamento, intervalo } from './formatos';
+
+export function escopoExportacaoUnidades(d: PainelAnaliticoDTO): string {
+  const pagina = d.paginaUnidades + 1;
+  const paginas = Math.max(1, Math.ceil(d.totalUnidades / d.tamanhoPagina));
+  return `Totais do recorte. Tabela e mapa de calor na página ${pagina} de ${paginas} (${d.unidades.length} de ${d.totalUnidades} unidades).`;
+}
 
 export const linhasRelatorio = (d: PainelAnaliticoDTO): (string | number)[][] => [
   ['SGT — Painel de desempenho', d.intervalo.granularidade],
@@ -10,6 +16,10 @@ export const linhasRelatorio = (d: PainelAnaliticoDTO): (string | number)[][] =>
   ['Prestador',d.selecao.prestadorId === null?'Todos no escopo':d.filtros.prestadores.find(p=>p.id===d.selecao.prestadorId)?.nome||String(d.selecao.prestadorId)],
   ['Unidade', d.selecao.unidadeId === null ? 'Todas no escopo' : d.filtros.unidades.find(c => c.id === d.selecao.unidadeId)?.nome || String(d.selecao.unidadeId)],
   ['Período', intervalo(d.intervalo.inicio, d.intervalo.fim)],
+  ['Abrangência dos dados', escopoExportacaoUnidades(d)],
+  ...(incluiDiaEmAndamento(d.intervalo.fim, d.geradoEm)
+    ? [['Situação', 'Acompanhamento provisório. Inclui o dia em andamento em Brasília.']]
+    : []),
   ['Comparação', d.comparativo ? intervalo(d.intervalo.anteriorInicio, d.intervalo.anteriorFim) : 'Desligada'],
   ['Indicador', 'Atual', 'Anterior'],
   ['Registros', d.resumoPeriodo.registros, d.comparativo?.registros ?? 'Não solicitado'],

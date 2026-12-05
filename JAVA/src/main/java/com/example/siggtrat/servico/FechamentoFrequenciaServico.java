@@ -12,6 +12,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -203,18 +204,82 @@ public class FechamentoFrequenciaServico implements com.example.siggtrat.diagnos
         return paraDTO(fechamento);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Optional<FechamentoFrequenciaDTO> buscarAtual(LocalDate data,
                                                          Long lotacaoId,
                                                          Long jornadaId,
                                                          List<Long> contratoIds) {
         UsuarioAplicacao user = acessoOrganizacionalServico.usuarioAtual();
         exigirConsultaFechamento(user);
-        String chave = montarChaveEscopo(data, lotacaoId, jornadaId, normalizarIds(contratoIds));
-        return repositorio.buscarDetalhadoPorChaveEscopo(chave).map(fechamento -> {
-            validarConsultaDoFechamento(user, fechamento);
-            return paraDTO(fechamento);
-        });
+        List<Long> selecao = normalizarIds(contratoIds);
+        String chave = montarChaveEscopo(data, lotacaoId, jornadaId, selecao);
+        Optional<FechamentoFrequencia> exato = repositorio.buscarDetalhadoPorChaveEscopo(chave);
+        if (exato.isPresent()) {
+            validarConsultaDoFechamento(user, exato.get());
+            return exato.map(FechamentoFrequenciaServico::paraDTO);
+        }
+        return buscarEquivalente(user, data, lotacaoId, jornadaId, selecao);
+    }
+
+    private Optional<FechamentoFrequenciaDTO> buscarEquivalente(UsuarioAplicacao user,
+            LocalDate data, Long lotacaoId, Long jornadaId, List<Long> selecao) {
+        List<FechamentoFrequencia> candidatos = repositorio.buscarNoPosto(data, lotacaoId, jornadaId);
+        if (candidatos.isEmpty()) return Optional.empty();
+        FechamentoFrequencia posto = candidatos.getFirst();
+        if (!podeConsultarDoFechamento(user, posto)) return Optional.empty();
+        Lotacao lotacao = posto.getLotacao();
+        if (acessoOrganizacionalServico.ehOperacional(user)
+                && !acessoOrganizacionalServico.podeLancarFrequenciaDiaria(user, lotacao, posto.getJornada())) {
+            return Optional.empty();
+        }
+        Instant agora = Instant.now();
+        if (!podeConsultarContratosDoPosto(user, lotacao, selecao, data, agora)) return Optional.empty();
+
+        // A leitura paginada libera as entidades da sessão. Termine a autorização
+        // e conserve os dados dos candidatos antes de reconstruir a elegibilidade.
+        List<FechamentoFrequenciaDTO> autorizados = candidatos.stream().map(FechamentoFrequenciaServico::paraDTO)
+                .filter(candidato -> podeConsultarContratosDoPosto(user, lotacao, candidato.contratoIds(), data, agora))
+                .toList();
+        if (autorizados.isEmpty()) return Optional.empty();
+
+        Map<Instant, Set<Long>> contratosPorCorte = new HashMap<>();
+        try {
+            Set<Long> atuais = elegibilidade.contratosElegiveis(data, lotacaoId, jornadaId, agora);
+            Set<Long> solicitados = contratosNoFiltro(atuais, selecao);
+            if (solicitados.isEmpty()) return Optional.empty();
+            for (FechamentoFrequenciaDTO candidato : autorizados) {
+                if (contratosNoFiltro(atuais, candidato.contratoIds()).equals(solicitados)
+                        && coberturaDaTentativaCoincide(candidato, solicitados, contratosPorCorte)) {
+                    return Optional.of(candidato);
+                }
+            }
+        } catch (ResponseStatusException ex) {
+            // Uma posição temporal inconclusiva não comprova equivalência do recorte.
+            if (ex.getStatusCode() != HttpStatus.CONFLICT) throw ex;
+        }
+        return Optional.empty();
+    }
+
+    private boolean coberturaDaTentativaCoincide(FechamentoFrequenciaDTO fechamento, Set<Long> solicitados,
+            Map<Instant, Set<Long>> contratosPorCorte) {
+        LocalDateTime inicio = fechamento.iniciadoEm() == null ? fechamento.atualizadoEm() : fechamento.iniciadoEm();
+        if (inicio == null) return false;
+        LocalDateTime fim = fechamento.concluidoEm();
+        List<LocalDateTime> cortes = fim == null || fim.equals(inicio) ? List.of(inicio) : List.of(inicio, fim);
+        for (LocalDateTime corte : cortes) {
+            Set<Long> elegiveis = contratosPorCorte.computeIfAbsent(corte.atZone(zoneId).toInstant(),
+                    conhecimento -> elegibilidade.contratosElegiveis(fechamento.dataReferencia(),
+                            fechamento.lotacaoId(), fechamento.jornadaId(), conhecimento));
+            if (!contratosNoFiltro(elegiveis, fechamento.contratoIds()).equals(solicitados)) return false;
+        }
+        return true;
+    }
+
+    private static Set<Long> contratosNoFiltro(Set<Long> elegiveis, List<Long> filtro) {
+        if (filtro.isEmpty()) return elegiveis;
+        Set<Long> resultado = new HashSet<>(filtro);
+        resultado.retainAll(elegiveis);
+        return resultado;
     }
 
     @Transactional
@@ -443,12 +508,29 @@ public class FechamentoFrequenciaServico implements com.example.siggtrat.diagnos
     }
 
     private void validarConsultaDoFechamento(UsuarioAplicacao user, FechamentoFrequencia fechamento) {
-        if (acessoOrganizacionalServico.ehPresidente(user)) return;
-        if (!acessoOrganizacionalServico.podeAcessarLotacao(user, fechamento.getLotacao())
-                || !acessoOrganizacionalServico.podeAcessarJornada(user, fechamento.getJornada())) {
+        if (!podeConsultarDoFechamento(user, fechamento)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND,
                     "Fechamento de frequência não encontrado no seu escopo.");
         }
+    }
+
+    private boolean podeConsultarDoFechamento(UsuarioAplicacao user, FechamentoFrequencia fechamento) {
+        return acessoOrganizacionalServico.ehPresidente(user)
+                || acessoOrganizacionalServico.podeAcessarLotacao(user, fechamento.getLotacao())
+                    && acessoOrganizacionalServico.podeAcessarJornada(user, fechamento.getJornada());
+    }
+
+    private boolean podeConsultarContratosDoPosto(UsuarioAplicacao user, Lotacao lotacao,
+            List<Long> ids, LocalDate data, Instant conhecimento) {
+        if (ids.isEmpty()) return true;
+        List<Contrato> contratos = contratoRepositorio.findAllById(ids);
+        if (contratos.size() != ids.size() || lotacao.getGestaoLocal() == null) return false;
+        return contratos.stream().allMatch(contrato -> {
+            GestaoLocal gestao = gestaoContratoTemporal.gestaoEm(contrato, data, conhecimento);
+            return gestao != null && Objects.equals(gestao.getId(), lotacao.getGestaoLocal().getId())
+                    && (acessoOrganizacionalServico.ehPresidente(user)
+                        || acessoOrganizacionalServico.podeAcessarGestaoLocal(user, gestao));
+        });
     }
 
     private void validarAcessoAoFechamento(UsuarioAplicacao user, FechamentoFrequencia fechamento) {

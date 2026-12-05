@@ -1,5 +1,5 @@
 import type * as DTO from './java';
-/** RelatorioAdministrativoServico.gerarConteudo selects exactly these two snapshots. */
+/** O corte dos snapshots administrativos também está em metadados.periodo. */
 export type AdministrativeContent = DTO.RelatorioFrequenciaConsolidadoDTO | DTO.RelatorioAbsenteismoDTO[];
 export type AdministrativeReport = Omit<DTO.RelatorioAdministrativoDTO, 'conteudo'> & { conteudo: AdministrativeContent | null };
 export type AdministrativeRequest = Omit<import('./java-requests').RequestEmissaoRelatorioRequisicao, 'lotacaoId' | 'jornadaId'> & { lotacaoId?: string | number | null; jornadaId?: string | number | null };

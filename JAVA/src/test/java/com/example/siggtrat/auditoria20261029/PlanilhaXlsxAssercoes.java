@@ -17,6 +17,10 @@ import static org.junit.jupiter.api.Assertions.*;
 final class PlanilhaXlsxAssercoes {
     private PlanilhaXlsxAssercoes() {}
     static List<List<String>> linhasXlsx(byte[] bytes) throws Exception {
+        return linhasXlsx(bytes, 64);
+    }
+
+    static List<List<String>> linhasXlsx(byte[] bytes, int limiteColunas) throws Exception {
         Map<String, byte[]> membros = new HashMap<>();
         int total = 0;
         try (ZipInputStream zip = new ZipInputStream(new ByteArrayInputStream(bytes))) {
@@ -46,7 +50,7 @@ final class PlanilhaXlsxAssercoes {
                 String endereco = celula.getAttribute("r"); assertTrue(endereco.matches("[A-Z]+[1-9][0-9]*"));
                 int coluna = 0;
                 for (char letra : endereco.replaceAll("[0-9]", "").toCharArray()) coluna = coluna * 26 + letra - 'A' + 1;
-                assertTrue(coluna <= 64);
+                assertTrue(coluna <= limiteColunas, "Coluna " + coluna + " excede o leiaute conferido");
                 while (linha.size() < coluna) linha.add("");
                 String tipo = celula.getAttribute("t"), valor = textos(celula, tipo.equals("inlineStr") ? "t" : "v");
                 if (tipo.equals("s")) valor = compartilhadas.get(Integer.parseInt(valor));

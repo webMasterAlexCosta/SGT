@@ -232,7 +232,7 @@ class PainelBissextoDtoRealHttpIT extends AuditoriaHttpSuporte {
             assertThat(ponto.path("efetivoPrevisto").asLong()).isEqualTo(esperado.get(data).longValue());
             assertThat(ponto.path("deficitContratual").asLong()).isEqualTo(esperado.get(data).longValue());
             assertThat(valores.add(ponto.path("efetivoPrevisto").asLong())).as("Cada posição possui valor discriminante").isTrue();
-            conferirZeros(ponto);
+            conferirSemAlocados(ponto);
         }
         assertThat(datas).hasSize(ultimo - 14); assertThat(valores).hasSize(ultimo - 14);
     }
@@ -240,21 +240,30 @@ class PainelBissextoDtoRealHttpIT extends AuditoriaHttpSuporte {
     private void conferirResumo(JsonNode resumo, long capacidadeFinal) {
         assertThat(resumo.path("efetivoPrevisto").asLong()).isEqualTo(capacidadeFinal);
         assertThat(resumo.path("deficitContratual").asLong()).isEqualTo(capacidadeFinal);
-        conferirZeros(resumo); // Resumo é a última data, não média do intervalo.
+        conferirSemAlocados(resumo); // Resumo é a última data, não média do intervalo.
     }
 
-    private void conferirZeros(JsonNode ponto) {
+    private void conferirSemAlocados(JsonNode ponto) {
         for (String campo : List.of("efetivoAlocado", "registrosLancados", "presentes", "ausentes", "outrosRegistros",
-                "pendentesLancamento", "excedenteContratual", "percentualCobertura", "percentualAtendimento")) {
-            assertThat(ponto.hasNonNull(campo)).as("Campo real obrigatório: " + campo).isTrue();
+                "pendentesLancamento", "excedenteContratual")) {
+            assertThat(ponto.path(campo).isNumber()).as("Campo numérico obrigatório: " + campo).isTrue();
             assertThat(ponto.path(campo).asDouble()).as(campo).isZero();
         }
+        conferirTaxasSemAlocados(ponto);
+    }
+
+    private void conferirTaxasSemAlocados(JsonNode ponto) {
+        assertThat(ponto.path("percentualCobertura").isNull()).as("Cobertura sem alocados é nulo JSON").isTrue();
+        JsonNode atendimento = ponto.path("percentualAtendimento");
+        assertThat(atendimento.isNumber()).as("Atendimento com vagas é numérico").isTrue();
+        assertThat(atendimento.asDouble()).as("Atendimento com vagas e sem presentes").isZero();
     }
 
     private void conferirDetalhamentoFinal(JsonNode dto, Preparado f) {
         assertThat(dto.path("detalhamentoContratos")).hasSize(1);
         assertThat(dto.path("detalhamentoContratos").get(0).path("id").asLong()).isEqualTo(f.contratosPorDia().get(REFERENCIA));
         assertThat(dto.path("detalhamentoContratos").get(0).path("efetivoPrevisto").asLong()).isEqualTo(229);
+        conferirTaxasSemAlocados(dto.path("detalhamentoContratos").get(0));
         assertThat(dto.path("quadroDimensionado")).hasSize(1);
         JsonNode linha = dto.path("quadroDimensionado").get(0);
         assertThat(linha.path("contratoId").asLong()).isEqualTo(f.contratosPorDia().get(REFERENCIA));
@@ -262,6 +271,7 @@ class PainelBissextoDtoRealHttpIT extends AuditoriaHttpSuporte {
         assertThat(linha.path("jornadaId").asLong()).isEqualTo(f.jornada());
         assertThat(linha.path("cargoId").asLong()).isEqualTo(f.cargo());
         assertThat(linha.path("efetivoPrevisto").asLong()).isEqualTo(229);
+        conferirTaxasSemAlocados(linha);
     }
 
     private JsonNode fotografia(List<Long> contratos) {

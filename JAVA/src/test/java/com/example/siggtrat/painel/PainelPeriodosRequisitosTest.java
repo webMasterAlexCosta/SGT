@@ -26,7 +26,7 @@ class PainelPeriodosRequisitosTest {
             List<PainelEfetivoDTO.PontoDiario> pontos=new ArrayList<>();
             for(LocalDate d=desde;!d.isAfter(ate);d=d.plusDays(1)) {
                 long previsto=d.getYear()==2026?10:8;
-                pontos.add(new PainelEfetivoDTO.PontoDiario(d,previsto,6,5,4,1,0,1,previsto-6,0,83.33,40));
+                pontos.add(new PainelEfetivoDTO.PontoDiario(d,previsto,6,5,4,1,0,1,previsto-6,0,83.33,40D));
             }
             return pontos;
         });

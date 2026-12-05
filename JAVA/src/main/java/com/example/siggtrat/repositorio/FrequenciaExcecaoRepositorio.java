@@ -50,6 +50,29 @@ public interface FrequenciaExcecaoRepositorio extends JpaRepository<FrequenciaEx
             @Param("inicio") LocalDate inicio,
             @Param("fim") LocalDate fim);
 
+    interface FolgaAprovada {
+        Long getEmpregadoId();
+        LocalDate getInicio();
+        LocalDate getFim();
+
+        default boolean cobre(LocalDate data) {
+            return !data.isBefore(getInicio()) && !data.isAfter(getFim());
+        }
+    }
+
+    @Query("""
+            select e.empregado.id as empregadoId, e.dataInicio as inicio, e.dataFim as fim
+            from FrequenciaExcecao e
+            where e.empregado.id in :empregadoIds
+              and e.tipo = :#{T(com.example.siggtrat.constante.ConstantesDominio).EXCECAO_FOLGA_REMUNERADA}
+              and e.status = :#{T(com.example.siggtrat.constante.ConstantesDominio).STATUS_APROVADO}
+              and e.dataInicio <= :fim and e.dataFim >= :inicio
+            """)
+    List<FolgaAprovada> buscarFolgasAprovadas(
+            @Param("empregadoIds") java.util.Collection<Long> empregadoIds,
+            @Param("inicio") LocalDate inicio,
+            @Param("fim") LocalDate fim);
+
     @Query("""
             select (count(e) > 0) from FrequenciaExcecao e
             where e.empregado.id = :empregadoId

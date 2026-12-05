@@ -9,6 +9,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
@@ -31,6 +32,15 @@ public interface FechamentoFrequenciaRepositorio extends JpaRepository<Fechament
     @EntityGraph(attributePaths = {"lotacao", "jornada", "usuarioCriador"})
     @Query("SELECT f FROM FechamentoFrequencia f WHERE f.chaveEscopo = :chave")
     Optional<FechamentoFrequencia> buscarDetalhadoPorChaveEscopo(@Param("chave") String chaveEscopo);
+
+    @EntityGraph(attributePaths = {"lotacao", "jornada", "usuarioCriador"})
+    @Query("""
+            select f from FechamentoFrequencia f where f.dataReferencia = :data
+                and f.lotacao.id = :lotacao and f.jornada.id = :jornada
+            order by f.atualizadoEm desc, f.id desc
+            """)
+    List<FechamentoFrequencia> buscarNoPosto(
+            @Param("data") LocalDate data, @Param("lotacao") Long lotacao, @Param("jornada") Long jornada);
 
     List<FechamentoFrequencia> findTop50ByStatusOrderByCriadoEmAsc(FechamentoFrequenciaStatus status);
 

@@ -30,6 +30,43 @@ class PainelEfetivoTemporalIT extends PostgresIntegrationTestSupport {
     @Autowired PainelRepositorio painelGestao;
     private final LocalDate data = LocalDate.of(2026, 6, 10);
 
+    @Test void jsonDistingueSemBaseDeZeroEDeCoberturaPlena() throws Exception {
+        var f = PainelAnaliticoFixture.criar(em, "Cobertura contratual");
+        LocalDate inicio = f.contrato().getDataInicio();
+        LocalDate diaComLancamento = inicio.plusDays(1);
+        PainelAnaliticoFixture.frequencia(em, f, diaComLancamento, "PRESENCA");
+        em.flush();
+
+        var servico = spy(new PainelServico(null, null, null, null, null, painel, null, null, null));
+        doReturn(new PainelServico.PainelCalculoContexto("LOCAL", f.gestao().getNome(), null, f.gestao().getId(),
+                true, true, true, true, true)).when(servico).contextoAtual();
+        var mvc = MockMvcBuilders.standaloneSetup(new PainelControlador(servico)).build();
+        for (LocalDate dia : List.of(inicio.minusDays(1), inicio, diaComLancamento)) {
+            String json = mvc.perform(get("/api/painel/efetivo").param("referencia", dia.toString())
+                            .param("contratoId", f.contrato().getId().toString())
+                            .param("compararAnoAnterior", "true"))
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+            var dto = new ObjectMapper().readTree(json);
+            var resumo = dto.path("resumoAtual");
+            var diaAtual = dto.path("serieAtual").get(0);
+            boolean semBase = dia.isBefore(inicio);
+            assertEquals(semBase ? 0 : 1, resumo.path("efetivoAlocado").asInt());
+            assertEquals(dia.equals(diaComLancamento) ? 1 : 0, resumo.path("registrosLancados").asInt());
+            assertTrue(dto.path("resumoAnoAnterior").path("percentualCobertura").isNull());
+            assertTrue(dto.path("serieAnoAnterior").get(0).path("percentualAtendimento").isNull());
+            for (var no : List.of(resumo, diaAtual)) {
+                if (semBase) {
+                    assertTrue(no.path("percentualCobertura").isNull(), no.toString());
+                    assertTrue(no.path("percentualAtendimento").isNull(), no.toString());
+                } else {
+                    assertTrue(no.path("percentualCobertura").isNumber(), no.toString());
+                    assertEquals(dia.equals(diaComLancamento) ? 100D : 0D, no.path("percentualCobertura").asDouble());
+                    assertEquals(dia.equals(diaComLancamento) ? 10D : 0D, no.path("percentualAtendimento").asDouble());
+                }
+            }
+        }
+    }
+
     @Test void contaVinculoCanonicoSemHistoricoLegado() {
         var f = fixture(3); documentarPublicacao(f.contrato, f.gestao); alocar(f); em.flush();
         var ponto = painel.obterSerie(data, data, f.contrato.getId(), null, null, null, f.gestao.getId(), null).get(0);
@@ -47,6 +84,13 @@ class PainelEfetivoTemporalIT extends PostgresIntegrationTestSupport {
         documentarPublicacao(f.contrato, f.gestao); em.flush();
         var ponto = painel.obterSerie(data, data, f.contrato.getId(), f.lotacao.getId(), null, null, null, null).get(0);
         assertEquals(3, ponto.efetivoPrevisto(), "O total do contrato não é a previsão da lotação selecionada.");
+        assertEquals(0, ponto.efetivoAlocado());
+        assertNull(ponto.percentualCobertura());
+        assertEquals(0D, ponto.percentualAtendimento());
+        var linha = painel.obterQuadroDimensionado(data, f.contrato.getId(), f.lotacao.getId(),
+                null, null, f.gestao.getId(), null).getFirst();
+        assertNull(linha.percentualCobertura());
+        assertEquals(0D, linha.percentualAtendimento());
     }
 
     @Test void aditamentoAlteraPrevisaoApenasAPartirDaDataEfetiva() {

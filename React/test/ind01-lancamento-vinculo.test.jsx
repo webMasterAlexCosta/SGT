@@ -21,7 +21,7 @@ import { redefinirIndicadorRedirecionamento } from '../src/core/events.ts';
 
 const data = '2026-11-01';
 const vinculos = Array.from({ length: 6 }, (_, i) => ({ id: 501 + i, pessoaId: i < 2 ? 101 : 102 + i, contratoId: 9,
-  pessoaNome: 'Nome cadastral homônimo', pessoaCpf: '111.111.111-11', matricula: i === 0 ? 'MAT-123' : i === 1 ? 'MAT-1234' : `MAT-${i}`,
+  pessoaNome: 'Nome comprovado homônimo', pessoaCpf: '111.111.111-11', matricula: i === 0 ? 'MAT-123' : i === 1 ? 'MAT-1234' : `MAT-${i}`,
   dataReferencia: data, conhecidoAte: '2026-11-01T01:00:00Z', gestaoLocalId: 55, alocacaoId: 61, lotacaoId: 7, jornadaId: 8, cargoId: 6,
 }));
 const posicao = id => ({ vinculoId: id, dataReferencia: data, situacaoTemporal: 'VIGENTE', alocacaoId: 61, lotacaoId: 7, jornadaId: 8, cargoId: 6 });
@@ -46,8 +46,10 @@ beforeEach(() => {
     const personalizado = responder?.(config); if (personalizado !== undefined) return personalizado;
     if (config.url === '/autenticacao/csrf') return ok(config, { headerName: 'X-XSRF-TOKEN', token: 'token-sintetico' });
     if (config.url === '/vinculos-contratuais/elegiveis-frequencia') {
+      const termo = config.params.busca?.toLowerCase();
+      const filtrados = termo ? lista.filter(v => [v.matricula, v.pessoaNome].some(texto => texto.toLowerCase().includes(termo))) : lista;
       const inicio = Number(config.params.page || 0) * Number(config.params.size || 5);
-      return ok(config, { content: lista.slice(inicio, inicio + Number(config.params.size || 5)), totalElements: lista.length, totalPages: Math.ceil(lista.length / 5), number: Number(config.params.page || 0), size: 5 });
+      return ok(config, { content: filtrados.slice(inicio, inicio + Number(config.params.size || 5)), totalElements: filtrados.length, totalPages: Math.ceil(filtrados.length / 5), number: Number(config.params.page || 0), size: 5 });
     }
     const id = /\/vinculos-contratuais\/(\d+)\/alocacoes\/posicao/.exec(config.url)?.[1];
     if (id) return ok(config, posicao(Number(id)));
@@ -93,6 +95,28 @@ describe('IND-01: primeiro lançamento por seleção canônica explícita', () =
     expect(await screen.findByRole('button', { name: 'Selecionar vínculo 501' })).toBeInTheDocument();
   });
 
+  it('leva a busca da grade ao seletor e encontra em uma página o vínculo antes na página 21', async () => {
+    const alvo = { ...vinculos[0], pessoaNome: 'Cadastro sintético 1' };
+    lista = [...Array.from({ length: 100 }, (_, i) => ({
+      ...vinculos[4], id: 900 + i, pessoaNome: 'Outra pessoa ' + i,
+    })), alvo];
+    observador.modelo.filtros.termoDeBuscaDigitado = 'Cadastro sintético 1';
+    await abrir();
+    await screen.findByText('Página 1 de 1 · 1 vínculo(s)');
+    expect(pedidos.find(p => p.url.endsWith('/elegiveis-frequencia')).params)
+      .toMatchObject({ busca: 'Cadastro sintético 1', dataRef: data, lotacaoId: 7, jornadaId: 8, contratoId: 9, page: 0 });
+    expect(consultasPosicao()).toEqual([]);
+
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'MAT-123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Buscar vínculos' }));
+    await waitFor(() => expect(pedidos.filter(p => p.url.endsWith('/elegiveis-frequencia')).at(-1).params)
+      .toMatchObject({ busca: 'MAT-123', page: 0 }));
+    await selecionar();
+    preencher();
+    await salvar();
+    expect(JSON.parse(posts()[0].data).vinculoContratualId).toBe(alvo.id);
+  });
+
   it.each([501, 502])('Operacional grava somente o vínculo %s escolhido entre homônimos e múltiplos vínculos da mesma pessoa', async id => {
     await abrir(); await selecionar(id); preencher(); await salvar();
     expect(posts()).toHaveLength(1);
@@ -105,10 +129,17 @@ describe('IND-01: primeiro lançamento por seleção canônica explícita', () =
     expect(observador.recarregar).toHaveBeenCalledTimes(1);
   });
 
+  it('mostra a lacuna nominal e mantém disponível a seleção por vínculo', async () => {
+    lista = [{ ...vinculos[0], pessoaNome: null }];
+    await abrir();
+    expect(await screen.findByText('Nome não comprovado para a data')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Selecionar vínculo 501' })).toBeEnabled();
+  });
+
   it('usa o DTO elegível de D e revalida a posição em vez de consumir cadastro histórico', async () => {
     lista = [vinculos[0]];
     await abrir();
-    expect(await screen.findByText(/Nome cadastral atual:/)).toHaveTextContent('Nome cadastral homônimo');
+    expect(await screen.findByText('Nome comprovado homônimo', { exact: true })).toBeVisible();
     expect(screen.getByText(/Pessoa ID: 101/)).toBeInTheDocument();
     expect(screen.getByText(/Contrato ID: 9/)).toBeInTheDocument();
     expect(consultasPosicao()).toEqual([]);

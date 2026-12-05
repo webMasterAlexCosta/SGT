@@ -139,6 +139,7 @@ public class FiltroCacheConsultaHttpRedis extends OncePerRequestFilter {
                 // para a heap antes de liberá-lo ao navegador e pode encerrar a
                 // resposta com ERR_INVALID_RESPONSE em exportações grandes.
                 || uri.startsWith("/api/relatorios/exportacoes/")
+                || uri.matches("/api/relatorios/administrativos/emissoes/[^/]+/arquivo/?")
                 // Mantém também os endpoints de download direto mantidos durante a transição do frontend fora do
                 // cache HTTP. Eles retornam PDF/XLSX por streaming, não JSON.
                 || (uri.startsWith("/api/relatorios/") && uri.endsWith("/exportacao"))
@@ -213,9 +214,15 @@ public class FiltroCacheConsultaHttpRedis extends OncePerRequestFilter {
                 .collect(Collectors.joining("\u001e"));
 
         String accept = valorSeguro(request.getHeader(HttpHeaders.ACCEPT));
+        String uri = request.getRequestURI();
+        // Estes payloads passaram a carregar taxas nulas ou identidade temporal.
+        String namespace = switch (uri) {
+            case "/api/painel/efetivo", "/api/vinculos-contratuais/elegiveis-frequencia" -> "http-get-v2";
+            default -> "http-get";
+        };
         return cacheKeyServico.consulta(
-                "http-get",
-                request.getRequestURI(),
+                namespace,
+                uri,
                 parametros,
                 accept
         );

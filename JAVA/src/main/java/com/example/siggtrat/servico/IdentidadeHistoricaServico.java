@@ -11,6 +11,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import java.time.*;
 import java.util.*;
+import java.util.stream.Collectors;
 
 /** Resolve apenas fontes da identidade canônica e do vínculo consultado. */
 @Service
@@ -36,6 +37,25 @@ public class IdentidadeHistoricaServico implements com.example.siggtrat.diagnost
                 provas.findByPessoaIdAndVinculoIdOrderByRegistradoEmAscIdAsc(pessoa.getId(), vinculo.getId()),
                 eventos.findByVinculoIdAndRegistradoEmLessThanEqualOrderByRegistradoEmAscIdAsc(vinculo.getId(), k));
     }
+    /** Leitura em lote de vínculos que já passaram pelo recorte de autorização. */
+    Map<Long, IdentidadeHistoricaResolvidaDTO> resolverNoDia(Collection<Long> vinculoIds,
+            LocalDate data, Instant conhecidoAte) {
+        if (vinculoIds.isEmpty()) return Map.of();
+        var porVinculo = provas.findByVinculoIdInAndRegistradoEmLessThanEqualOrderByRegistradoEmAscIdAsc(vinculoIds, conhecidoAte)
+                .stream().filter(p -> Objects.equals(p.getPessoa().getId(), p.getVinculo().getPessoa().getId()))
+                .collect(Collectors.groupingBy(p -> p.getVinculo().getId()));
+        var eventosPorVinculo = eventos.findByVinculoIdInOrderByRegistradoEmAscIdAsc(vinculoIds).stream()
+                .filter(e -> !e.getRegistradoEm().isAfter(conhecidoAte))
+                .collect(Collectors.groupingBy(e -> e.getVinculo().getId()));
+        return vinculoIds.stream().distinct().collect(Collectors.toMap(id -> id, id -> resolverCarregado(data,
+                conhecidoAte, porVinculo.getOrDefault(id, List.of()), eventosPorVinculo.getOrDefault(id, List.of()))));
+    }
+
+    static String nomeDoDia(IdentidadeHistoricaResolvidaDTO identidade, String fotografiaDoFato) {
+        if (identidade != null && identidade.comprovado()) return identidade.nome();
+        return fotografiaDoFato == null || fotografiaDoFato.isBlank() ? null : fotografiaDoFato;
+    }
+
     /** Duas consultas por vínculo para todo o período; avaliação diária em memória. */
     public Map<LocalDate, IdentidadeHistoricaResolvidaDTO> resolverPeriodo(Pessoa pessoa, VinculoContratual vinculo,
             LocalDate inicio, LocalDate fim, Instant conhecidoAte) {

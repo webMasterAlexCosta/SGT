@@ -101,7 +101,7 @@ public record PainelGestaoDTO(
             long empregadosEsperados,
             @JsonAlias("registrosLancados") long registrosEsperados,
             long pendentes,
-            double percentualCobertura,
+            Double percentualCobertura,
             long presencas,
             long ausencias,
             long ausenciasJustificadas,
@@ -125,8 +125,8 @@ public record PainelGestaoDTO(
             long repousosTrabalhados,
             long empregadosComAusencia,
             long empregadosComAusenciaRecorrente,
-            double taxaPresenca,
-            double taxaAbsenteismo,
+            Double taxaPresenca,
+            Double taxaAbsenteismo,
             LocalDateTime ultimaAtualizacao
     ) {}
 
@@ -140,13 +140,13 @@ public record PainelGestaoDTO(
             long registrosOperacionaisAnterior,
             long ausenciasAnterior,
             long repousosTrabalhadosAnterior,
-            double taxaPresencaAnterior,
-            double taxaAbsenteismoAnterior,
+            Double taxaPresencaAnterior,
+            Double taxaAbsenteismoAnterior,
             long variacaoRegistrosOperacionais,
             long variacaoAusencias,
             long variacaoRepousosTrabalhados,
-            double variacaoTaxaPresencaPp,
-            double variacaoTaxaAbsenteismoPp
+            Double variacaoTaxaPresencaPp,
+            Double variacaoTaxaAbsenteismoPp
     ) {}
 
     /**
@@ -202,7 +202,7 @@ public record PainelGestaoDTO(
             String dia,
             long registrosOperacionais,
             long ausencias,
-            double taxaAbsenteismo
+            Double taxaAbsenteismo
     ) {}
 
     public record UnidadeGestao(

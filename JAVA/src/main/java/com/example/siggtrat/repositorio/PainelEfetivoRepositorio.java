@@ -1,10 +1,13 @@
 package com.example.siggtrat.repositorio;
 
+import static com.example.siggtrat.utilitario.UtilitarioPercentual.percentual;
+
 import com.example.siggtrat.dto.PainelEfetivoDTO;
 import com.example.siggtrat.dto.PosicaoTemporalContratoDTO;
 import com.example.siggtrat.entidade.*;
 import com.example.siggtrat.servico.ComposicaoContratualTemporalServico;
 import com.example.siggtrat.servico.ComposicaoContratualTemporalServico.ComposicaoProjetada;
+import com.example.siggtrat.servico.IdentificacaoContratualDocumento;
 import com.example.siggtrat.servico.MotorTemporalContratoServico;
 import com.example.siggtrat.utilitario.RelogioSistema;
 import jakarta.persistence.EntityManager;
@@ -285,7 +288,31 @@ public class PainelEfetivoRepositorio {
     }
     public List<PainelEfetivoDTO.Opcao> listarContratos(Long gestao, Long se, Long lotacao, Long jornada, Long cargo,
                                                      LocalDate inicio, LocalDate fim) {
-        return opcoes(new Filtro(null, lotacao, jornada, cargo, gestao, se), "CONTRATO", inicio, fim);
+        return listarContratos(gestao, se, lotacao, jornada, cargo, inicio, fim, inicio);
+    }
+
+    public List<PainelEfetivoDTO.Opcao> listarContratos(Long gestao, Long se, Long lotacao, Long jornada, Long cargo,
+            LocalDate inicioHistorico, LocalDate fim, LocalDate inicioPeriodo) {
+        Filtro filtro = new Filtro(null, lotacao, jornada, cargo, gestao, se);
+        List<PainelEfetivoDTO.Opcao> resultado = new ArrayList<>();
+        percorrer(filtro, inicioHistorico, fim, (contrato, segmentos) -> {
+            var noPeriodo = new IdentificacaoContratualDocumento();
+            var noHistorico = new IdentificacaoContratualDocumento();
+            for (Segmento s : segmentos) {
+                if (filtro.temDimensao() && s.composicoes.isEmpty()) continue;
+                noHistorico.adicionar(s.nome, s.inicio, s.fim);
+                if (!s.fim.isBefore(inicioPeriodo)) {
+                    noPeriodo.adicionar(s.nome, s.inicio.isBefore(inicioPeriodo) ? inicioPeriodo : s.inicio, s.fim);
+                }
+            }
+            String rotulo = noPeriodo.texto();
+            if (rotulo == null && noHistorico.texto() != null) {
+                rotulo = noHistorico.textoComDatas() + " · Fora do período";
+            }
+            if (rotulo != null) resultado.add(new PainelEfetivoDTO.Opcao(contrato.getId(), rotulo));
+        });
+        return resultado.stream().sorted(Comparator.comparing(PainelEfetivoDTO.Opcao::nome, String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(PainelEfetivoDTO.Opcao::id)).toList();
     }
     public List<PainelEfetivoDTO.Opcao> listarLotacoes(Long gestao, Long se, Long contrato, Long jornada, Long cargo) {
         return listarLotacoes(gestao, se, contrato, jornada, cargo, RelogioSistema.hoje(), RelogioSistema.hoje());
@@ -313,8 +340,6 @@ public class PainelEfetivoRepositorio {
         Map<Long, String> resultado = new HashMap<>();
         percorrer(filtro, inicio, fim, (contrato, segmentos) -> {
             for (Segmento s : segmentos) {
-                if ("CONTRATO".equals(tipo) && (!filtro.temDimensao() || !s.composicoes.isEmpty()))
-                    resultado.put(contrato.getId(), s.nome);
                 for (ComposicaoProjetada c : s.composicoes) switch (tipo) {
                     case "LOTACAO" -> resultado.put(c.lotacao().getId(), c.lotacaoNome());
                     case "TURNO" -> resultado.put(c.jornada().getId(), c.jornadaDescricao());
@@ -396,7 +421,9 @@ public class PainelEfetivoRepositorio {
                     .filter(x -> filtro.lotacao == null || Objects.equals(filtro.lotacao, x.lotacao().getId()))
                     .filter(x -> filtro.jornada == null || Objects.equals(filtro.jornada, x.jornada().getId()))
                     .filter(x -> filtro.cargo == null || Objects.equals(filtro.cargo, x.cargo().getId())).toList();
-            String nome = pos.versaoContratual() != null ? pos.versaoContratual().numeroContrato() : c.getNumeroContrato();
+            var versao = pos.versaoContratual();
+            String nome = IdentificacaoContratualDocumento.rotulo(c.getId(),
+                    versao == null ? null : versao.numeroContrato(), versao == null ? null : versao.anoContrato());
             resultado.add(new Segmento(d, datas.get(i + 1).minusDays(1), nome, selecionadas, gestao,
                     superintendencias.computeIfAbsent(gestao, id -> jdbc.queryForObject("SELECT id_superintendencia FROM gestao_local WHERE id_gestao_local=:id", new MapSqlParameterSource("id",id), Long.class))));
         }
@@ -461,7 +488,6 @@ public class PainelEfetivoRepositorio {
         return new PainelEfetivoDTO.PontoDiario(data, n[0], n[1], n[2], n[3], n[4], Math.max(0, n[2]-n[3]-n[4]),
                 Math.max(0,n[1]-n[2]), Math.max(0,n[0]-n[1]), Math.max(0,n[1]-n[0]), percentual(n[2],n[1]), percentual(n[3],n[0]));
     }
-    private static double percentual(long valor, long total) { return total <= 0 ? 0 : Math.round(valor * 10000D / total) / 100D; }
     private record Filtro(Long contrato, Long lotacao, Long jornada, Long cargo, Long gestao, Long se, Long prestador) {
         Filtro(Long contrato, Long lotacao, Long jornada, Long cargo, Long gestao, Long se) { this(contrato,lotacao,jornada,cargo,gestao,se,null); }
         boolean temDimensao() { return lotacao != null || jornada != null || cargo != null; }

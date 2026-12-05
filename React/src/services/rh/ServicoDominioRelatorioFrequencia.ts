@@ -240,9 +240,11 @@ const contarStatus = (diario: Record<string, Partial<RelatorioFrequenciaConsolid
   .filter((item) => String(item?.status || "").toUpperCase() === status).length;
 
 export const formatarLinhaRelatorio = (linha: RelatorioFrequenciaConsolidadoDTOLinha) => {
-  const diario = Object.fromEntries(Object.entries(linha.diario || {}).map(([data, dia]) => {
-    const status = String(dia?.status || "SEM_LANCAMENTO").toUpperCase();
-    return [data, { ...dia, status, sigla: status === "SEM_LANCAMENTO" ? "-" : obterSiglaStatus(status, false) }];
+  const diario = Object.fromEntries(Object.entries(linha.diario || {}).flatMap(([data, dia]) => {
+    if (dia == null) return [];
+    const status = String(dia.status ?? "").toUpperCase();
+    const sigla = status === "SEM_LANCAMENTO" ? "SL" : obterSiglaStatus(status, false) || "?";
+    return [[data, { ...dia, status, sigla }]];
   }));
   const totais: Partial<NonNullable<RelatorioFrequenciaConsolidadoDTOLinha["totais"]>> = linha.totais || {};
   const minutosPagaveis = Number(totais.minutosPagaveis || 0);

@@ -22,7 +22,7 @@ export function linhasVisao(d: PainelVisoesDTO, visao: VisaoGerencial): (string 
     ['Distribuição de status', 'Quantidade', 'Percentual'],
     ...g.distribuicaoStatus.map(v => [v.status ?? "Sem status", v.quantidade, v.percentual]),
     ['Padrão semanal', 'Registros', 'Ausências', 'Absenteísmo (%)'],
-    ...g.padraoSemanal.map(v => [v.dia ?? "Sem dia", v.registrosOperacionais, v.ausencias, v.taxaAbsenteismo]),
+    ...g.padraoSemanal.map(v => [v.dia ?? "Sem dia", v.registrosOperacionais, v.ausencias, v.taxaAbsenteismo ?? "Sem base"]),
     ...g.notasMetodologicas.map(n => ['Metodologia complementar', n]),
   ];
 }

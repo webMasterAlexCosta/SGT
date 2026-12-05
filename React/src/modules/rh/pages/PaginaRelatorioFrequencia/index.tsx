@@ -15,22 +15,39 @@ import { ResumoRegraNoturna } from "./components/ResumoRegraNoturna";
 import { normalizarAvisoRevisaoRelatorio } from "../../../../services/rh/revisaoRelatorio.ts";
 import { useConsultaVigente } from "../../../../core/hooks/useConsultaVigente.ts";
 import { obterGeracaoSessao } from "../../../../core/security/geracaoSessao.ts";
+import { contratosComSelecao, periodoDoCatalogo } from "../../../../core/formatters/contratoRelatorio";
 import { obterDataNoFusoNegocio, obterPeriodoMensalNoFusoNegocio } from "../../../../core/formatters/dataHoraNegocio.ts";
+
+const ultimoDiaConcluido = () => {
+  const dia = new Date(obterDataNoFusoNegocio() + "T12:00:00Z");
+  dia.setUTCDate(dia.getUTCDate() - 1);
+  return dia.toISOString().slice(0, 10);
+};
+const dataBr = (data: string) => data.split("-").reverse().join("/");
+
+type PeriodoExibido = {
+  inicio: string;
+  fim: string;
+  dataCorte: string | null;
+  semDiasConcluidos: boolean;
+  periodoParcial: boolean;
+};
 
 export const PaginaRelatorioFrequencia = () => {
   const { iniciarExportacao } = useExportacaoRelatorio();
   const primeiroDiaMes = obterPeriodoMensalNoFusoNegocio()?.start || "";
-  const hoje = obterDataNoFusoNegocio() || "";
+  const ultimoCompleto = ultimoDiaConcluido();
 
   const [dataInicio, setDataInicio] = useState(primeiroDiaMes);
-  const [dataFim, setDataFim] = useState(hoje);
+  const [dataFim, setDataFim] = useState(() => ultimoCompleto < primeiroDiaMes ? primeiroDiaMes : ultimoCompleto);
+  const [periodoApurado, setPeriodoApurado] = useState<PeriodoExibido | null>(null);
   const [contratos, setContratos] = useState<(import("../../../../contracts/opcoes-apresentacao").ContractOptionView[])>([]);
   const [lotacoesGerais, setLotacoesGerais] = useState<(import("../../../../contracts/opcoes-apresentacao").LocationOptionView[])>([]);
   const [jornadasGlobais, setJornadasGlobais] = useState<(import("../../../../contracts/opcoes-apresentacao").ShiftSummaryView[])>([]);
   const [contratosSelecionados, setContratosSelecionados] = useState<string[]>([]);
   const [lotacaoSelecionada, setLotacaoSelecionada] = useState("");
   const [turnoSelecionado, setTurnoSelecionado] = useState("");
-  const [dadosRelatorio, setDadosRelatorio] = useState<({ id: string | null; empregadoId: number | null; nome: string | null; cargo: string; contrato: string; lotacao: string; turno: string; diario: { [k: string]: { status: string; sigla: string; data: import("../../../../contracts/shared").CivilDate | null; diaTrabalho: boolean; minutosPrevistos: number; lancado: boolean; entrada1: string | null; saida1: string | null; entrada2: string | null; saida2: string | null; minutosFisicos: number; minutosNoturnosReais: number; minutosNoturnosReduzidos: number; minutosAdicionais: number; minutosPagaveis: number; calculoVersao: string | null; ocorrenciaSobreposta: boolean; }; }; totais: { presencas: number; parciais: number; faltas: number; atestados: number; descansos: number; dsrPerdido: number; rt: number; semLancamento: number; horasFisicas: string; totalFisicoDecimal: number; horasPagaveis: string; totalPagavelDecimal: number; horasNoturnas: string; totalNoturnoDecimal: number; horasRt: string; totalRtDecimal: number; minutosFisicos: number; minutosPagaveis: number; minutosAdicionais: number; }; }[])>([]);
+  const [dadosRelatorio, setDadosRelatorio] = useState<ReturnType<typeof formatarLinhaRelatorio>[]>([]);
   const [diasDoMes, setDiasDoMes] = useState<(string[])>([]);
   const [carregando, setCarregando] = useState(false);
   const [revisao, setRevisao] = useState(() => normalizarAvisoRevisaoRelatorio(null));
@@ -45,27 +62,33 @@ export const PaginaRelatorioFrequencia = () => {
   const geracaoSessao = obterGeracaoSessao();
   const contextoRelatorio = JSON.stringify([dataInicio, dataFim, contratosSelecionados, lotacaoSelecionada, turnoSelecionado, geracaoSessao]);
   const consultasPagina = useConsultaVigente(contextoRelatorio);
-  const consultasFiltros = useConsultaVigente(geracaoSessao);
+  const consultasFiltros = useConsultaVigente(JSON.stringify([dataInicio, dataFim, geracaoSessao]));
 
   useLayoutEffect(() => {
     setDadosRelatorio([]);
     setDiasDoMes([]);
+    setPeriodoApurado(null);
     setRevisao(normalizarAvisoRevisaoRelatorio(null));
     setCarregando(false);
     setPaginacao((atual) => ({ ...atual, pagina: 0, totalPaginas: 0, totalColaboradores: 0, primeira: true, ultima: true }));
   }, [contextoRelatorio]);
 
-  useEffect(() => {
-    const consulta = consultasFiltros.iniciar();
-    setContratos([]);
+  useLayoutEffect(() => {
     setLotacoesGerais([]);
     setJornadasGlobais([]);
     setContratosSelecionados([]);
     setLotacaoSelecionada("");
     setTurnoSelecionado("");
-    const carregarDadosIniciais = async () => {
+  }, [geracaoSessao]);
+
+  useLayoutEffect(() => {
+    setContratos([]);
+    const params = periodoDoCatalogo(dataInicio, dataFim);
+    if (!params) return;
+    const consulta = consultasFiltros.iniciar();
+    const carregarFiltrosDoPeriodo = async () => {
       try {
-        const filtros = await ServicoFrequencia.carregarFiltrosRelatorio({ signal: consulta.signal });
+        const filtros = await ServicoFrequencia.carregarFiltrosRelatorio({ params, signal: consulta.signal });
         if (!consulta.atual()) return;
         setContratos(Array.isArray(filtros?.contratos) ? filtros.contratos : []);
         setLotacoesGerais(Array.isArray(filtros?.lotacoes) ? filtros.lotacoes : []);
@@ -76,9 +99,9 @@ export const PaginaRelatorioFrequencia = () => {
         notificar("error", "Não foi possível carregar os filtros. Nenhum relatório foi gerado.");
       }
     };
-    carregarDadosIniciais();
+    carregarFiltrosDoPeriodo();
     return consultasFiltros.invalidar;
-  }, [consultasFiltros, geracaoSessao]);
+  }, [consultasFiltros, dataInicio, dataFim, geracaoSessao]);
 
   const lotacoesDisponiveis = useMemo(() => 
     [...lotacoesGerais].sort((a, b) => String(a.nome || "").localeCompare(String(b.nome || ""))), 
@@ -102,9 +125,10 @@ export const PaginaRelatorioFrequencia = () => {
     setTurnoSelecionado("");
   }, [lotacaoSelecionada]);
 
-  const parametrosRelatorio = () => ({
+  const parametrosRelatorio = (dataCorte?: string | null) => ({
     inicio: dataInicio,
     fim: dataFim,
+    ...(dataCorte ? { dataCorte } : {}),
     ...(contratosSelecionados.length ? { contratoIds: contratosSelecionados } : {}),
     ...(lotacaoSelecionada ? { lotacaoId: lotacaoSelecionada } : {}),
     ...(turnoSelecionado ? { jornadaId: turnoSelecionado } : {}),
@@ -115,7 +139,7 @@ export const PaginaRelatorioFrequencia = () => {
     setCarregando(true);
     try {
       const resposta = await ServicoFrequencia.gerarRelatorioConsolidado({
-        ...parametrosRelatorio(),
+        ...parametrosRelatorio(exibirMensagem ? null : periodoApurado?.dataCorte),
         page: pagina,
         size: tamanhoSolicitado,
       }, { signal: consulta.signal });
@@ -125,8 +149,14 @@ export const PaginaRelatorioFrequencia = () => {
         throw new Error("O servidor não confirmou a conclusão da página solicitada.");
       }
 
+      const periodo = resposta.periodo ?? {
+        inicio: resposta.inicio ?? dataInicio, fim: dataFim,
+        dataCorte: resposta.fim ?? dataFim, semDiasConcluidos: false,
+        periodoParcial: Boolean(resposta.fim && resposta.fim < dataFim),
+      };
       const linhas = resposta.registros.map(formatarLinhaRelatorio);
-      setDiasDoMes(criarDias(dataInicio, dataFim));
+      setPeriodoApurado(periodo);
+      setDiasDoMes(periodo.dataCorte ? criarDias(periodo.inicio, periodo.dataCorte) : []);
       setDadosRelatorio(linhas);
       setRevisao(normalizarAvisoRevisaoRelatorio(resposta.revisao));
       setPaginacao((atual) => ({
@@ -139,9 +169,9 @@ export const PaginaRelatorioFrequencia = () => {
         ultima: Boolean(resposta.ultima),
       }));
 
-      if (!linhas.length && pagina === 0) {
+      if (!linhas.length && pagina === 0 && !periodo.semDiasConcluidos) {
         notificar("warning", "Nenhuma alocação histórica foi encontrada para os filtros.");
-      } else if (exibirMensagem) {
+      } else if (exibirMensagem && linhas.length > 0) {
         notificar("success", `Relatório oficial pronto. ${Number(resposta.totalColaboradores || 0).toLocaleString("pt-BR")} colaborador(es) disponíveis.`);
       }
     } catch (erroOriginal) {
@@ -174,6 +204,7 @@ export const PaginaRelatorioFrequencia = () => {
     }
     setDadosRelatorio([]);
     setDiasDoMes([]);
+    setPeriodoApurado(null);
     setRevisao(normalizarAvisoRevisaoRelatorio(null));
     setPaginacao((atual) => ({ ...atual, pagina: 0, totalPaginas: 0, totalColaboradores: 0, primeira: true, ultima: true }));
     await carregarPagina(0, true);
@@ -183,6 +214,7 @@ export const PaginaRelatorioFrequencia = () => {
     dados: dadosRelatorio,
     dataInicio,
     dataFim,
+    dataCorte: periodoApurado?.dataCorte,
     contratos,
     contratosSelecionados,
     lotacoesDisponiveis,
@@ -192,6 +224,9 @@ export const PaginaRelatorioFrequencia = () => {
     diasDoMes,
     totalColaboradores: paginacao.totalColaboradores,
   };
+
+  const semDiasConcluidos = periodoApurado?.semDiasConcluidos
+    ?? Boolean(dataInicio && dataInicio <= dataFim && dataInicio > ultimoCompleto);
 
   return (
     <div className={estilos.containerGeral}>
@@ -206,7 +241,7 @@ export const PaginaRelatorioFrequencia = () => {
         setDataInicio={setDataInicio}
         dataFim={dataFim}
         setDataFim={setDataFim}
-        contratos={contratos}
+        contratos={contratosComSelecao(contratos, contratosSelecionados)}
         contratosSelecionados={contratosSelecionados}
         setContratosSelecionados={setContratosSelecionados}
         lotacoesDisponiveis={lotacoesDisponiveis}
@@ -218,6 +253,14 @@ export const PaginaRelatorioFrequencia = () => {
         aoGerarRelatorio={gerarRelatorio}
         carregando={carregando}
       />
+
+      <p className={estilos.avisoRevisao} role="status">
+        {semDiasConcluidos ? "Sem base: nenhum dia concluído em Brasília no período selecionado."
+          : periodoApurado?.dataCorte ? "Apuração oficial até " + dataBr(periodoApurado.dataCorte) + " (Brasília)."
+          : "A apuração oficial inclui apenas os dias concluídos em Brasília."}
+        {periodoApurado?.periodoParcial && !semDiasConcluidos &&
+          (" Período parcial solicitado de " + dataBr(periodoApurado.inicio) + " a " + dataBr(periodoApurado.fim) + ".")}
+      </p>
 
       <ResumoRegraNoturna />
 
@@ -246,7 +289,7 @@ export const PaginaRelatorioFrequencia = () => {
           <LegendaRelatorio />
         </div>
       ) : (
-        <EstadoVazioRelatorio carregando={carregando} />
+        !semDiasConcluidos && <EstadoVazioRelatorio carregando={carregando} />
       )}
     </div>
   );

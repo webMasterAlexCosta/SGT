@@ -9,7 +9,7 @@
 
     <groupId>com.example</groupId>
     <artifactId>SGT</artifactId>
-    <version>1.4.6</version>
+    <version>1.4.17</version>
     <packaging>jar</packaging>
     <name>SGT</name>
 
@@ -25,7 +25,7 @@
         <maven.compiler.release>${java.version}</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <!-- Metadados ZIP estáveis para reproduzir os bytes desta versão derivada. -->
-        <project.build.outputTimestamp>2026-12-04T00:00:00Z</project.build.outputTimestamp>
+        <project.build.outputTimestamp>2026-12-05T00:00:00Z</project.build.outputTimestamp>
 
         <!-- Versões presentes no repositório Maven offline validado. -->
         <postgresql.version>42.7.14</postgresql.version>

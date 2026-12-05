@@ -31,6 +31,7 @@ import {
   INDICADORES_ABSENTEISMO_VAZIOS,
 } from "../../../../services/rh/ServicoAbsenteismo.ts";
 import { notificar } from "../../../../core/events";
+import { contratosComSelecao, periodoDoCatalogo, rotuloContratoRelatorio } from "../../../../core/formatters/contratoRelatorio";
 
 import {
   PieChart,
@@ -94,7 +95,7 @@ export const PaginaRelatorioAbsenteismo = () => {
   const contextoRelatorio = JSON.stringify([mes, ano, contratoSelecionado, lotacaoSelecionada, turnoSelecionado, geracaoSessao]);
   const consultasPagina = useConsultaVigente(contextoRelatorio);
   const consultasResumo = useConsultaVigente(contextoRelatorio);
-  const consultasFiltros = useConsultaVigente(geracaoSessao);
+  const consultasFiltros = useConsultaVigente(JSON.stringify([mes, ano, geracaoSessao]));
 
   useLayoutEffect(() => {
     setDados([]);
@@ -128,26 +129,31 @@ export const PaginaRelatorioAbsenteismo = () => {
     setTurnoSelecionado("");
   }, [lotacaoSelecionada]);
 
-  useEffect(() => {
-    const consulta = consultasFiltros.iniciar();
-    setContratos([]);
+  useLayoutEffect(() => {
     setLotacoes([]);
     setTurnos([]);
     setContratoSelecionado("");
     setLotacaoSelecionada("");
     setTurnoSelecionado("");
+  }, [geracaoSessao]);
+
+  useLayoutEffect(() => {
+    setContratos([]);
+    const prefixo = String(ano) + "-" + String(mes).padStart(2, "0");
+    const ultimoDia = new Date(Date.UTC(ano, mes, 0)).getUTCDate();
+    const params = periodoDoCatalogo(prefixo + "-01", prefixo + "-" + ultimoDia);
+    if (!params) return;
+    const consulta = consultasFiltros.iniciar();
     const carregarFiltros = async () => {
       try {
-        const filtros = await ServicoAbsenteismo.carregarFiltros({ signal: consulta.signal });
+        const filtros = await ServicoAbsenteismo.carregarFiltros({ params, signal: consulta.signal });
         if (!consulta.atual()) return;
         const contratosRecebidos = Array.isArray(filtros?.contratos) ? filtros.contratos : [];
         const lotacoesRecebidas = Array.isArray(filtros?.lotacoes) ? filtros.lotacoes : [];
         const turnosRecebidos = Array.isArray(filtros?.turnos) ? filtros.turnos : [];
         setContratos(
           [...contratosRecebidos]
-            .sort((a, b) => String(a?.numeroContrato || a?.descricao || "").localeCompare(
-              String(b?.numeroContrato || b?.descricao || ""), "pt-BR"
-            ))
+            .sort((a, b) => rotuloContratoRelatorio(a).localeCompare(rotuloContratoRelatorio(b), "pt-BR"))
         );
         setLotacoes(lotacoesRecebidas);
         setTurnos(turnosRecebidos);
@@ -160,7 +166,7 @@ export const PaginaRelatorioAbsenteismo = () => {
 
     carregarFiltros();
     return consultasFiltros.invalidar;
-  }, [consultasFiltros, geracaoSessao]);
+  }, [consultasFiltros, mes, ano, geracaoSessao]);
 
   const parametrosRelatorio = (pagina: number, tamanho: number, recorte: PeriodoAbsenteismoDTO | null) => ({
     mes,
@@ -293,7 +299,8 @@ export const PaginaRelatorioAbsenteismo = () => {
   };
 
   const semBase = resumoDisponivel && indicadores.diasTrabalhaveis === 0;
-  const metaAlcancada = resumoDisponivel && !semBase ? indicadores.taxaGeral <= meta : null;
+  const taxaGeral = resumoDisponivel ? indicadores.taxaGeral : null;
+  const metaAlcancada = taxaGeral === null ? null : taxaGeral <= meta;
   const cobertura = indicadores.cobertura;
   const ordemPessoa = new Map<string | number, number>();
   dados.forEach((linha, indice) => {
@@ -350,13 +357,11 @@ export const PaginaRelatorioAbsenteismo = () => {
     { name: "Atestados", value: indicadores.atestados, color: "#00416B" },
   ].filter((d) => d.value > 0);
 
-  const dadosGraficoBarras = (indicadores.maioresTaxas || [])
-    .filter((d) => d.taxaIndividual > 0)
-    .slice(0, 10)
-    .map((d) => ({
-      nome: String(d.nome || "-").split(" ").slice(0, 2).join(" "),
-      Taxa: d.taxaIndividual,
-    }));
+  const dadosGraficoBarras = (indicadores.maioresTaxas || []).flatMap((d) => {
+    const taxa = d.taxaIndividual;
+    if (taxa === null || taxa <= 0) return [];
+    return [{ nome: String(d.nome || "-").split(" ").slice(0, 2).join(" "), Taxa: taxa }];
+  }).slice(0, 10);
 
   return (
     <div className={estilos.containerGeral}>
@@ -460,10 +465,9 @@ export const PaginaRelatorioAbsenteismo = () => {
                 className={`${estilos.entradaFiltro} ${estilos.entradaComIconeEsquerda} ${estilos.entradaComIconeDireita} ${estilos.entradaOcultarSeta} ${estilos.entradaCortarTexto}`}
               >
                 <option value="">TODOS OS CONTRATOS</option>
-                {contratos.map((c) => (
+                {contratosComSelecao(contratos, contratoSelecionado ? [contratoSelecionado] : []).map((c) => (
                   <option key={c.id} value={(c.id) ?? undefined}>
-                    {c.numeroContrato ? `${c.numeroContrato} - ` : ""}
-                    {c.descricao || "Contrato " + c.id}
+                    {rotuloContratoRelatorio(c)}
                   </option>
                 ))}
               </select>
@@ -627,13 +631,14 @@ export const PaginaRelatorioAbsenteismo = () => {
               </div>
               <div className={estilos.valorTaxaGeral}>
                 <h3 className={estilos.textoValorTaxa}>
-                  {resumoDisponivel && !semBase ? `${indicadores.taxaGeral}%` : "—"}
+                  {taxaGeral !== null ? `${taxaGeral}%` : "—"}
                 </h3>
               </div>
               <p className={estilos.mensagemTaxaGeral}>
                 {!resumoDisponivel
                   ? "Calculando os indicadores da base completa…"
                   : semBase ? "Sem dias previstos: a taxa não se aplica."
+                  : taxaGeral === null ? "Taxa indisponível."
                   : metaAlcancada
                     ? "Operação dentro da meta definida."
                     : "Atenção: o índice ultrapassou a meta definida."}
@@ -917,7 +922,8 @@ export const PaginaRelatorioAbsenteismo = () => {
                     const classeLinha = eLinhaPar
                       ? estilos.linhaPar
                       : estilos.linhaImpar;
-                    const taxaAcimaDaMeta = empregado.taxaIndividual > meta;
+                    const taxa = empregado.taxaIndividual;
+                    const taxaAcimaDaMeta = taxa !== null && taxa > meta;
 
                     return (
                       <tr
@@ -981,14 +987,14 @@ export const PaginaRelatorioAbsenteismo = () => {
                         </td>
                         <td className={estilos.celulaTaxa}>
                           <span
-                            className={`${estilos.emblemaTaxa} ${empregado.taxaIndividual === 0 ? estilos.taxaVazia : taxaAcimaDaMeta ? estilos.taxaAcimaMeta : estilos.taxaNormal}`}
+                            className={`${estilos.emblemaTaxa} ${taxa === null || taxa === 0 ? estilos.taxaVazia : taxaAcimaDaMeta ? estilos.taxaAcimaMeta : estilos.taxaNormal}`}
                           >
-                            {empregado.diasTrabalhaveis > 0 ? `${empregado.taxaIndividual}%` : "Sem base"}
+                            {taxa !== null ? `${taxa}%` : "Sem base"}
                           </span>
                         </td>
                         <td className={estilos.celulaCentro}>
                           <div className={estilos.classificacaoCentralizada}>
-                            {empregado.diasTrabalhaveis > 0 ? obterEmblemaRisco(empregado.taxaIndividual) : "Não se aplica"}
+                            {taxa !== null ? obterEmblemaRisco(taxa) : "Não se aplica"}
                           </div>
                         </td>
                       </tr>

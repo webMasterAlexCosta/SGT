@@ -1,5 +1,6 @@
 package com.example.siggtrat.servico;
 
+import com.example.siggtrat.utilitario.UtilitarioCpf;
 import com.example.siggtrat.regra.MaterialHashEventos;
 import static com.example.siggtrat.regra.MaterialHashEventos.*;
 
@@ -156,8 +157,7 @@ public class VinculoContratualServico implements com.example.siggtrat.diagnostic
         }
         EscopoConsulta escopo = escopoConsulta(user);
         String termo = busca == null || busca.isBlank() ? null : busca.trim().toLowerCase(Locale.ROOT);
-        String cpf = termo == null ? null : termo.replaceAll("\\D", "");
-        if (cpf != null && cpf.isBlank()) cpf = null;
+        String cpf = UtilitarioCpf.digitosParaBusca(termo);
         Pageable limitado = UtilitarioPaginacao.limitarComOrdenacaoFixa(pageable,
                 Sort.by(Sort.Direction.DESC, "dataInicio").and(Sort.by(Sort.Direction.DESC, "id")));
         Page<VinculoContratual> pagina = escopoLeitura != null
@@ -200,6 +200,10 @@ public class VinculoContratualServico implements com.example.siggtrat.diagnostic
             }
         }
         NivelExposicaoDadosPessoais nivel = minimizador.nivelPadrao(usuario);
+        Map<Long, String> nomes = selecaoFrequencia.nomesNoDia(ids, consulta);
+        var leituraContratos = motorContrato.carregarLeitura(
+                pagina.getContent().stream().map(v -> v.getContrato().getId()).toList());
+        Map<Long, Optional<VersaoContratoNegocialDTO>> identidades = new HashMap<>();
         return pagina.map(v -> {
             AlocacaoVinculo a = porVinculo.get(v.getId());
             var posicao = motor.reconstruir(v, data, consulta.conhecidoAte());
@@ -209,9 +213,13 @@ public class VinculoContratualServico implements com.example.siggtrat.diagnostic
                 throw new ResponseStatusException(HttpStatus.CONFLICT,
                         "O contexto da frequência mudou durante a consulta. Refaça a seleção.");
             }
+            var contrato = v.getContrato();
+            var foto = identidades.computeIfAbsent(contrato.getId(), id -> Optional.ofNullable(
+                    motorContrato.versaoComprovadaNoDia(contrato, data, consulta.conhecidoAte(), leituraContratos)))
+                    .orElse(null);
             return new VinculoElegivelFrequenciaDTO(v.getId(), v.getPessoa().getId(),
-                    minimizador.nome(v.getPessoa().getNome(), nivel), minimizador.cpf(v.getPessoa().getCpf(), nivel),
-                    v.getContrato().getId(), v.getContrato().getNumeroContrato(), v.getContrato().getAnoContrato(),
+                    minimizador.nome(nomes.get(v.getId()), nivel), minimizador.cpf(v.getPessoa().getCpf(), nivel),
+                    contrato.getId(), foto == null ? null : foto.numeroContrato(), foto == null ? null : foto.anoContrato(),
                     minimizador.matricula(posicao.matricula(), nivel), data, consulta.conhecidoAte(),
                     historica.getId(), a.getId(), a.getLotacao().getId(), a.getJornada().getId(), a.getCargo().getId());
         });

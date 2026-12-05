@@ -2,6 +2,7 @@ package com.example.siggtrat.auditoria20261029;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
@@ -82,7 +83,7 @@ class RelatoriosConsultasHttpIT extends AuditoriaHttpSuporte {
     }
 
     @Test
-    void consolidadoDeTerceirizadosTemPaginaTotaisEDadosMinimizadosPorPerfil() throws Exception {
+    void cadastroGerencialEAgregadoDaPresidenciaRespeitamOPerfil() throws Exception {
         Cenario c = criarCenario();
         JsonNode local = dados(executar(c.localA, get("/api/relatorios/terceirizados/consolidado")
                 .param("contratoId", c.contratoA.getId().toString()), 200, "Relatório cadastral recorta Gestão Local"));
@@ -97,11 +98,37 @@ class RelatoriosConsultasHttpIT extends AuditoriaHttpSuporte {
                 .param("contratoId", c.contratoA.getId().toString()), 200, "Filtro de contrato não amplia escopo cadastral"));
         assertEquals(0, alheio.path("indicadores").path("empregados").asLong());
         assertTrue(alheio.path("empregados").path("content").isEmpty());
-        JsonNode nacional = dados(executar(c.presidente, get("/api/relatorios/terceirizados/consolidado")
-                .param("contratoId", c.contratoA.getId().toString()), 200, "Presidência consulta o relatório autorizado"));
-        assertEquals(1, nacional.path("indicadores").path("empregados").asLong());
-        String cpf = nacional.path("empregados").path("content").get(0).path("cpf").asText();
-        assertNotEquals(c.pessoaA.getCpf(), cpf, "A visão nacional não expõe CPF completo por padrão.");
+        String cpfIntegral = c.pessoaA.getCpf();
+        String cpfMascarado = "***.***.***-" + cpfIntegral.substring(cpfIntegral.length() - 2);
+        for (var gestor : List.of(c.estadualA, c.nacional)) {
+            var consulta = dados(executar(gestor, get("/api/relatorios/terceirizados/consolidado")
+                            .param("contratoId", c.contratoA.getId().toString()),
+                    200, "O gestor autorizado consulta o cadastro minimizado"));
+            assertEquals(1, consulta.path("indicadores").path("empregados").asLong());
+            var registro = consulta.path("empregados").path("content").get(0);
+            assertEquals(c.pessoaA.getNome(), registro.path("nome").asText());
+            assertEquals(cpfMascarado, registro.path("cpf").asText());
+        }
+
+        executar(c.presidente, get("/api/relatorios/terceirizados/consolidado")
+                        .param("contratoId", c.contratoA.getId().toString()),
+                403, "O consolidado cadastral exige acesso de gestão");
+        String corte = DATA.plusDays(1).toString();
+        var antes = dados(executar(c.presidente, get("/api/painel-executivo")
+                        .param("competencia", "2026-06").param("dataCorte", corte),
+                200, "Agregado executivo anterior aos registros de controle")).path("total");
+        registrar(c);
+        var executivo = dados(executar(c.presidente, get("/api/painel-executivo")
+                        .param("competencia", "2026-06").param("dataCorte", corte),
+                200, "Presidência consulta os indicadores com os registros de controle"));
+        var total = executivo.path("total");
+        assertEquals(antes.path("diasComLancamento").asLong() + 2, total.path("diasComLancamento").asLong());
+        assertEquals(antes.path("presencas").asLong() + 1, total.path("presencas").asLong());
+        assertEquals(antes.path("ausencias").asLong() + 1, total.path("ausencias").asLong());
+        assertEquals(antes.path("minutosFisicos").asLong() + 480, total.path("minutosFisicos").asLong());
+        assertFalse(executivo.toString().contains(c.pessoaA.getNome()));
+        assertFalse(executivo.toString().contains(cpfIntegral));
+        assertFalse(executivo.toString().contains("contratoId"));
     }
 
     @Test

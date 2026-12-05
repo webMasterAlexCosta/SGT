@@ -1,3 +1,4 @@
+import { rotuloContratoRelatorio } from "../../../../../core/formatters/contratoRelatorio";
 import type { VinculoElegivelFrequenciaDTO } from '../../../../../contracts/java';
 import { correspondeAoContextoDaFrequencia, ehReferenciaCivilIso } from '../../../../../services/rh/ServicoSelecaoFrequencia.ts';
 import { observarFalha } from '../../../../../core/http/falhaObservada';
@@ -37,11 +38,13 @@ const pessoaCompativel = (posicao: (import("../../../../../contracts/java").Posi
 
 export const LancamentoPorVinculo = ({
   dataReferencia, lotacaoId, jornadaId, contratoIds = [], contratos = [], usuario,
-  gestorLocal = false, podeLancar = false, bloqueado = false, dataValida = true, aoSalvar,
-}: { dataReferencia: (string | null); lotacaoId: (string); jornadaId: (string); contratoIds?: (string[]); contratos?: (import("../../../../../contracts/opcoes-apresentacao").ContractView[]); usuario: (import("../../../../../contracts/auth").AuthenticatedUser | null); gestorLocal?: (boolean); podeLancar?: (boolean); bloqueado?: (boolean); dataValida?: (boolean); aoSalvar: ((origem?: { signal: AbortSignal; atual: () => boolean; }) => Promise<void>) }) => {
+  gestorLocal = false, podeLancar = false, bloqueado = false, dataValida = true, buscaInicial = '', aoSalvar,
+}: { dataReferencia: (string | null); lotacaoId: (string); jornadaId: (string); contratoIds?: (string[]); contratos?: (import("../../../../../contracts/opcoes-apresentacao").ContractOptionView[]); usuario: (import("../../../../../contracts/auth").AuthenticatedUser | null); gestorLocal?: (boolean); podeLancar?: (boolean); bloqueado?: (boolean); dataValida?: (boolean); buscaInicial?: string; aoSalvar: ((origem?: { signal: AbortSignal; atual: () => boolean; }) => Promise<void>) }) => {
   const [aberto, setAberto] = useState(false);
   const [pagina, setPagina] = useState(0);
   const [contratoEscolhido, setContratoEscolhido] = useState('');
+  const [busca, setBusca] = useState('');
+  const [buscaAplicada, setBuscaAplicada] = useState('');
   const [lista, setLista] = useState<VinculoElegivelFrequenciaDTO[]>([]);
   const [totalPaginas, setTotalPaginas] = useState(0);
   const [totalVinculos, setTotalVinculos] = useState(0);
@@ -70,7 +73,7 @@ export const LancamentoPorVinculo = ({
   const escoposAtor = usuario?.vinculosGestao?.map(item => [item.lotacaoId ?? item.lotacao?.id, item.jornadaId ?? item.jornada?.id]);
   const contextoResposta = { dataReferencia, lotacaoId, jornadaId, contratoId: contratoConsulta, gestaoLocalId: gestaoLocalIdAtor };
   const contexto = JSON.stringify([gestaoLocalIdAtor, escoposAtor, dataReferencia, lotacaoId, jornadaId, contratosDoFiltro, usuario?.id, usuario?.perfil, usuario?.autoridade, gestorLocal, podeLancar, obterGeracaoSessao()]);
-  const contextoLista = JSON.stringify([contexto, aberto, pagina, contratoConsulta]);
+  const contextoLista = JSON.stringify([contexto, aberto, pagina, contratoConsulta, buscaAplicada]);
   const consultasLista = useConsultaVigente(contextoLista);
   const consultasPosicao = useConsultaVigente(contextoLista);
   const operacoes = useConsultaVigente(JSON.stringify([contextoLista, selecionado?.id]));
@@ -79,6 +82,7 @@ export const LancamentoPorVinculo = ({
 
   useLayoutEffect(() => {
     setAberto(false); setPagina(0); setContratoEscolhido('');
+    setBusca(''); setBuscaAplicada('');
     setSelecionado(null); setPosicao(null); setFormulario(formularioVazio());
     setErroEnvio(''); setErroSelecao(''); setConsultandoPosicao(false); setOcupado(false);
     chaveRef.current = ''; intencaoEnviadaRef.current = null; setIntencaoFixada(false);
@@ -96,7 +100,8 @@ export const LancamentoPorVinculo = ({
     setEstadoLista('carregando');
     ServicoVinculoContratual.listarElegiveisParaFrequencia({
       dataRef: dataReferencia, lotacaoId: Number(lotacaoId), jornadaId: Number(jornadaId),
-      ...(contratoConsulta ? { contratoId: contratoConsulta } : {}), page: pagina, size: TAMANHO_PAGINA,
+      ...(contratoConsulta ? { contratoId: contratoConsulta } : {}),
+      ...(buscaAplicada ? { busca: buscaAplicada } : {}), page: pagina, size: TAMANHO_PAGINA,
     }, { signal: consulta.signal, skipLoading: true, silentError: true, retries: 0 }).then(resposta => {
       if (!consulta.atual()) return;
       const registros = Array.isArray(resposta?.content) ? resposta.content : [];
@@ -113,7 +118,7 @@ export const LancamentoPorVinculo = ({
       setErroLista(mensagemErro(erro)); setEstadoLista('erro');
     });
     return consultasLista.invalidar;
-  }, [contextoLista, consultasLista, aberto, escopoPronto, podeLancar, dataReferencia, contratoConsulta, pagina, contratosDoFiltro.length]);
+  }, [contextoLista, consultasLista, aberto, escopoPronto, podeLancar, dataReferencia, contratoConsulta, pagina, contratosDoFiltro.length, buscaAplicada]);
 
   const fechar = () => {
     consultasLista.invalidar(); consultasPosicao.invalidar(); operacoes.invalidar();
@@ -222,28 +227,55 @@ export const LancamentoPorVinculo = ({
     }
   };
 
+  const abrir = () => {
+    const termo = buscaInicial.trim().slice(0, 80);
+    setBusca(termo);
+    setBuscaAplicada(termo);
+    setPagina(0);
+    setAberto(true);
+  };
+
+  const aplicarBusca = (evento: React.FormEvent<HTMLFormElement>) => {
+    evento.preventDefault();
+    if (ocupado || operacaoEmCursoRef.current || intencaoEnviadaRef.current) return;
+    setPagina(0);
+    setBuscaAplicada(busca.trim());
+  };
+
   if (!podeLancar) return null;
   return <>
     <section className={estilos.abertura} aria-label="Lançamento por vínculo contratual">
       <div><strong>Lançamento por vínculo contratual</strong><p>Escolha um vínculo e confira sua alocação para a data e o escopo dos filtros.</p></div>
-      <Botao type="button" onClick={() => { setPagina(0); setAberto(true); }} disabled={!escopoPronto || bloqueado || !dataValida}>Lançar por vínculo</Botao>
+      <Botao type="button" onClick={abrir} disabled={!escopoPronto || bloqueado || !dataValida}>Lançar por vínculo</Botao>
     </section>
     <JanelaModal isOpen={aberto} onClose={fechar} title="Lançar por vínculo" bloquearFechamento={ocupado}>
       <div className={estilos.conteudo}>
         <p className={estilos.contexto}><strong>Data do lançamento: {dataReferencia}</strong><span>Lotação ID: {lotacaoId} · Jornada ID: {jornadaId}</span></p>
-        <p className={estilos.ajuda}>A identificação usa os IDs do vínculo escolhido. O nome cadastral atual ajuda na consulta; a matrícula e a alocação correspondem à data do lançamento.</p>
+        <p className={estilos.ajuda}>A identificação usa os IDs do vínculo escolhido. Nome, matrícula e alocação correspondem à data do lançamento.</p>
         {contratosDoFiltro.length > 1 && <label className={estilos.campo}>Contrato da listagem
           <select aria-label="Contrato da listagem" value={contratoEscolhido} disabled={ocupado || intencaoFixada} onChange={evento => { if (operacaoEmCursoRef.current || intencaoEnviadaRef.current) return; setPagina(0); setContratoEscolhido(evento.target.value); }}>
             <option value="">Selecione um contrato do filtro</option>
-            {contratosDoFiltro.map(id => <option key={id} value={id}>{contratos.find(item => Number(item.id) === id)?.numeroContrato || `Contrato ${id}`} · ID {id}</option>)}
+            {contratosDoFiltro.map(id => {
+              const contrato = contratos.find(item => item.id === id);
+              const rotulo = contrato ? rotuloContratoRelatorio(contrato) : `Contrato #${id}`;
+              return <option key={id} value={id}>{rotulo} · ID {id}</option>;
+            })}
           </select>
         </label>}
+        <form className={estilos.busca} onSubmit={aplicarBusca}>
+          <label className={estilos.campo}>
+            Buscar por nome ou matrícula
+            <input type="search" value={busca} maxLength={80} disabled={ocupado || intencaoFixada}
+              onChange={evento => setBusca(evento.target.value)} />
+          </label>
+          <Botao type="submit" disabled={ocupado || intencaoFixada}>Buscar vínculos</Botao>
+        </form>
         {estadoLista === 'carregando' && <p role="status">Consultando vínculos elegíveis para a data e o escopo...</p>}
         {erroLista && <p role="alert" className={estilos.erro}>{erroLista}</p>}
         {estadoLista === 'sucesso' && lista.length === 0 && <p role="status">Nenhum vínculo encontrado para este recorte.</p>}
         {lista.length > 0 && <ul className={estilos.lista}>
           {lista.map(vinculo => <li key={vinculo.id} className={Number(selecionado?.id) === Number(vinculo.id) ? estilos.selecionado : undefined}>
-            <div><strong>Vínculo ID: {vinculo.id}</strong><span>Pessoa ID: {vinculo.pessoaId} · Contrato ID: {vinculo.contratoId}</span><span>Matrícula na data: {vinculo.matricula || 'Não informada'}</span>{vinculo.pessoaNome && <span>Nome cadastral atual: {vinculo.pessoaNome}</span>}</div>
+            <div><strong>Vínculo ID: {vinculo.id}</strong><span>Pessoa ID: {vinculo.pessoaId} · Contrato ID: {vinculo.contratoId}</span><span>Matrícula na data: {vinculo.matricula || 'Não informada'}</span><span>{vinculo.pessoaNome ?? "Nome não comprovado para a data"}</span></div>
             <button type="button" onClick={() => selecionar(vinculo)} disabled={ocupado || intencaoFixada} aria-pressed={Number(selecionado?.id) === Number(vinculo.id)}>Selecionar vínculo {vinculo.id}</button>
           </li>)}
         </ul>}

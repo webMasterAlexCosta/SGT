@@ -3,6 +3,7 @@ import { exigirIdentificadorRota, type ResourceIdentifierInput } from '../../cor
 import type * as DTO from '../../contracts/java';
 import type { Page } from '../../contracts/shared';
 import type { RequestOptions, QueryParams } from '../../core/http/types';
+import { CONFIG } from "../../core/config";
 import { requisitar } from "../../core/http.ts";
 
 const texto = (valor: unknown) => String(valor ?? "").trim();
@@ -57,6 +58,11 @@ export const ServicoRelatorioAdministrativo = {
     retries: 0,
     ...options,
   }),
+
+  urlArquivo: (id: ResourceIdentifierInput) => {
+    const base = String(CONFIG.API_URL || "/api").replace(/\/$/, "");
+    return `${base}/relatorios/administrativos/emissoes/${exigirIdentificadorRota(id)}/arquivo`;
+  },
 
   compararComVigente: async (id: ResourceIdentifierInput, options: RequestOptions = {}) => { id = exigirIdentificadorRota(id); return requisitar<DTO.ComparacaoEmissaoRelatorioDTO>({
     method: "GET",

@@ -1,7 +1,7 @@
 type FrequencyReportRow = ReturnType<typeof import('../../../../../../services/rh/ServicoDominioRelatorioFrequencia').formatarLinhaRelatorio>;
 import React from "react";
 import { CalendarDays, Clock3, Users, ChevronLeft, ChevronRight } from "lucide-react";
-import { formatarDecimal } from "../../utils";
+import { formatarDecimal, itensLegenda } from "../../utils";
 import estilos from "./index.module.css";
 import { agruparContextosPorColaborador } from "../../../../../../services/rh/paginacaoRelatorios.ts";
 
@@ -17,7 +17,11 @@ const classePorSigla: Readonly<Record<string, string | undefined>> = {
   SUSP: estilos.suspensao,
   ADV: estilos.advertencia,
   FR: estilos.folgaRemunerada,
+  SL: estilos.advertencia,
+  NA: estilos.vazio,
 };
+
+const descricaoPorSigla = new Map(itensLegenda.map(({ sigla, desc }) => [sigla, desc]));
 
 const CabecalhoResumo = ({ children, titulo, tom = "neutro", inicioGrupo = false }: { children: React.ReactNode; titulo: (string); tom?: (string); inicioGrupo?: boolean }) => (
   <th
@@ -59,7 +63,9 @@ const LinhaContexto = ({ empregado, indice, diasDoMes }: { empregado: FrequencyR
     <td className={estilos.nome}>
       <strong title={empregado.nome ?? undefined}>{empregado.nome || "Nome não informado no relatório"}</strong>
       <span title={empregado.cargo}>{empregado.cargo || "Função não informada"}</span>
-      <span title={empregado.contrato}>{empregado.contrato || "Contrato não informado"}</span>
+      <span className={estilos.contrato} title={empregado.contrato}>
+        {empregado.contrato || "Contrato não informado"}
+      </span>
     </td>
     <td className={estilos.lotacao} title={empregado.lotacao}>
       {empregado.lotacao || "—"}
@@ -68,11 +74,12 @@ const LinhaContexto = ({ empregado, indice, diasDoMes }: { empregado: FrequencyR
       {empregado.turno || "—"}
     </td>
     {diasDoMes.map((dia) => {
-      const registro = empregado.diario?.[dia] || {};
+      const registro = empregado.diario[dia];
+      const sigla = registro?.sigla ?? "NA";
       return (
-        <td key={dia} className={estilos.dia} title={registro.status || "Sem registro"}>
-          <span className={`${estilos.emblema} ${classePorSigla[String(registro.sigla)] || estilos.vazio}`}>
-            {registro.sigla || "—"}
+        <td key={dia} className={estilos.dia} title={descricaoPorSigla.get(sigla) ?? "Estado desconhecido"}>
+          <span className={`${estilos.emblema} ${classePorSigla[sigla] || estilos.vazio}`}>
+            {sigla}
           </span>
         </td>
       );

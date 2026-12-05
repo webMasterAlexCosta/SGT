@@ -12,7 +12,7 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** RI07: faixa histórica da grade usa seus rótulos; o nome pessoal corrente continua corrente. */
+/** RI07: a faixa histórica da grade usa rótulos comprovados para a data. */
 class GradeFrequenciaRotulosHistoricosHttpIT extends ContratosHttpBase {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
@@ -41,7 +41,10 @@ class GradeFrequenciaRotulosHistoricosHttpIT extends ContratosHttpBase {
                 "tipo", "NOME", "novoValor", nomePessoalAtual, "motivo", "Correcao do cadastro pessoal corrente",
                 "evidencia", "SEI-GRADE-NOME", "autorizacao", "Despacho da Gestao Local",
                 "impactosEncontrados", "Nome pessoal corrente separado dos rotulos historicos da alocacao"),
-                200, "Grade operacional pode exibir nome pessoal atual sem alterar a fotografia do recorte");
+                200, "O cadastro corrente recebe a correção sem criar prova do passado");
+        var cadastro = consultar(c.localA, "/api/pessoas/" + c.pessoaA.getId(),
+                "O cadastro corrente conserva o novo nome");
+        assertEquals(nomePessoalAtual, cadastro.path("nome").asText());
         JsonNode pagina = consultar(c.localA, "/api/empregados/filtrados-frequencia?dataRef=" + DATA
                         + "&contratoId=" + c.contratoA.getId() + "&lotacaoId=" + c.lotacaoA.getId()
                         + "&turnoId=" + c.jornadaA.getId(),
@@ -51,7 +54,7 @@ class GradeFrequenciaRotulosHistoricosHttpIT extends ContratosHttpBase {
         assertEquals(c.empregadoA.getId().longValue(), linha.path("id").asLong());
         assertEquals(c.lotacaoA.getId().longValue(), linha.path("lotacaoId").asLong());
         assertEquals(c.jornadaA.getId().longValue(), linha.path("turnoId").asLong());
-        assertEquals(nomePessoalAtual, linha.path("nome").asText(), "A coluna pessoal corrente nao e fotografia da frequencia");
+        assertTrue(linha.path("nome").isNull(), "A ausência de fonte nominal no dia é explícita");
         em.flush(); em.clear();
         AlocacaoVinculo faixa = em.find(AlocacaoVinculo.class, c.alocacaoA.getId());
         assertNotNull(faixa.getJornadaSemanalFotografia());

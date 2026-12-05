@@ -46,8 +46,8 @@ public record PainelEfetivoDTO(
             long pendentesLancamento,
             long deficitContratual,
             long excedenteContratual,
-            double percentualCobertura,
-            double percentualAtendimento
+            Double percentualCobertura,
+            Double percentualAtendimento
     ) {}
 
     /** Fotografia da data final selecionada; não é média do período. */
@@ -61,8 +61,8 @@ public record PainelEfetivoDTO(
             long pendentesLancamento,
             long deficitContratual,
             long excedenteContratual,
-            double percentualCobertura,
-            double percentualAtendimento
+            Double percentualCobertura,
+            Double percentualAtendimento
     ) {}
 
     /** Contrato: previsão reconstruída da composição válida na data e no recorte. */
@@ -77,8 +77,8 @@ public record PainelEfetivoDTO(
             long pendentesLancamento,
             long deficitContratual,
             long excedenteContratual,
-            double percentualCobertura,
-            double percentualAtendimento
+            Double percentualCobertura,
+            Double percentualAtendimento
     ) {}
 
     /**
@@ -88,12 +88,12 @@ public record PainelEfetivoDTO(
     public record DetalheDimensao(
             Long id, String nome, long efetivoAlocado, long registrosLancados,
             long presentes, long ausentes, long pendentesLancamento,
-            double percentualCobertura, double percentualAtendimento,
+            Double percentualCobertura, Double percentualAtendimento,
             long efetivoPrevisto, long deficitContratual, long excedenteContratual
     ) {
         public DetalheDimensao(Long id, String nome, long efetivoAlocado, long registrosLancados,
                 long presentes, long ausentes, long pendentesLancamento,
-                double percentualCobertura, double percentualAtendimento) {
+                Double percentualCobertura, Double percentualAtendimento) {
             this(id, nome, efetivoAlocado, registrosLancados, presentes, ausentes, pendentesLancamento,
                     percentualCobertura, percentualAtendimento, 0, 0, 0);
         }
@@ -104,13 +104,13 @@ public record PainelEfetivoDTO(
             Long contratoId, String contrato, Long lotacaoId, String lotacao,
             Long jornadaId, String turno, Long cargoId, String cargo,
             long efetivoAlocado, long registrosLancados, long presentes, long ausentes,
-            long pendentesLancamento, double percentualCobertura, double percentualAtendimento,
+            long pendentesLancamento, Double percentualCobertura, Double percentualAtendimento,
             long efetivoPrevisto, long deficitContratual, long excedenteContratual
     ) {
         public LinhaDimensionada(Long contratoId, String contrato, Long lotacaoId, String lotacao,
                 Long jornadaId, String turno, Long cargoId, String cargo,
                 long efetivoAlocado, long registrosLancados, long presentes, long ausentes,
-                long pendentesLancamento, double percentualCobertura, double percentualAtendimento) {
+                long pendentesLancamento, Double percentualCobertura, Double percentualAtendimento) {
             this(contratoId, contrato, lotacaoId, lotacao, jornadaId, turno, cargoId, cargo,
                     efetivoAlocado, registrosLancados, presentes, ausentes, pendentesLancamento,
                     percentualCobertura, percentualAtendimento, 0, 0, 0);

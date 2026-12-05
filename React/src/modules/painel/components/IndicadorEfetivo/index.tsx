@@ -1,3 +1,4 @@
+import { textoPercentualEfetivoNaTela as percentual } from "../../percentuais";
 import { mensagemFalha } from "../../../../core/http/mensagemFalha";
 import { observarFalha } from '../../../../core/http/falhaObservada';
 import type * as DTO from '../../../../contracts/java';
@@ -40,10 +41,6 @@ const PERIODOS = [
 ];
 
 const numero = (valor: number | null | undefined) => new Intl.NumberFormat("pt-BR").format(Math.round(Number(valor || 0)));
-const percentual = (valor: number | null | undefined) => `${Number(valor || 0).toLocaleString("pt-BR", {
-  minimumFractionDigits: 1,
-  maximumFractionDigits: 2,
-})}%`;
 
 const dataCurta = (valor: string | null | undefined) => valor
   ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit" }).format(new Date(`${valor}T12:00:00`))
@@ -104,11 +101,11 @@ const CartaoMetrica = ({ icone: Icone, titulo, valor, detalhe, destaque = false,
 );
 
 const BarraTaxa = ({ valor, alerta = false }: { valor?: number | null; alerta?: boolean }) => {
-  const taxa = Number(valor || 0);
-  const largura = Math.max(0, Math.min(100, taxa));
+  if (valor == null) return <strong>{percentual(valor)}</strong>;
+  const largura = Math.max(0, Math.min(100, valor));
   return (
     <div className={`${estilos.taxaCelula} ${alerta ? estilos.taxaAlerta : ""}`}>
-      <strong>{percentual(taxa)}</strong>
+      <strong>{percentual(valor)}</strong>
       <span className={estilos.trilhoTaxa}><i style={{ width: `${largura}%` }} /></span>
     </div>
   );
@@ -176,7 +173,7 @@ const QuadroContratos = ({ itens = [], selecionado }: { itens?: DTO.PainelEfetiv
                   <td>{numero(item.registrosLancados)}</td>
                   <td>{numero(item.pendentesLancamento)}</td>
                   <td>{numero(item.presentes)}</td>
-                  <td><BarraTaxa valor={item.percentualAtendimento} alerta={item.percentualAtendimento < 100} /></td>
+                  <td><BarraTaxa valor={item.percentualAtendimento} alerta={item.percentualAtendimento != null && item.percentualAtendimento < 100} /></td>
                 </tr>
               ))}
             </tbody>

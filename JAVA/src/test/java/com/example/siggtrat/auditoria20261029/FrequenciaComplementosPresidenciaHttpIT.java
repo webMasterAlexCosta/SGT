@@ -10,12 +10,12 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 
-/** PER-004/PER-011: consulta institucional de fontes de frequência sem exposição nominal nem escrita. */
+/** Conferência das fontes gerenciais e do agregado executivo por perfil. */
 class FrequenciaComplementosPresidenciaHttpIT extends ContratosHttpBase {
 
     @ParameterizedTest
     @ValueSource(strings = {"excecoes", "adicionais"})
-    void presidenciaConsultaListaEHistoricoMinimizadosSemReceberPermissaoDeEscrita(String recurso) throws Exception {
+    void gestoresConsultamComplementosEPresidenciaConsultaSomenteAgregado(String recurso) throws Exception {
         Cenario c = criarCenario();
         // O controle de minimização parte de uma identidade histórica comprovada.
         // A fixture genérica continua sem fonte para os cenários de ausência.
@@ -37,47 +37,72 @@ class FrequenciaComplementosPresidenciaHttpIT extends ContratosHttpBase {
                         .content(json(retificacao)),
                 200, "Retificacao produz duas fotografias pessoais preservadas");
         JsonNode provaOriginal = consultar(c.localA, rota + "/" + id + "/eventos",
-                "Gestor autorizado ve a prova integral antes da consulta institucional");
+                "Gestor Local consulta a prova integral");
         assertEquals(2, provaOriginal.size());
         assertEquals(c.empregadoA.getNome(), provaOriginal.get(0).path("fotografia").path("empregadoNome").asText());
         assertEquals(narrativaOriginal, provaOriginal.get(0).path("fotografia").path(campoNarrativa).asText());
 
-        JsonNode lista = dados(executar(c.presidente, get(rota).param("data", DATA.toString())
+        JsonNode lista = dados(executar(c.estadualA, get(rota).param("data", DATA.toString())
                         .param("contratoId", c.contratoA.getId().toString()),
-                200, "PER004 Presidencia consulta a fonte institucional no recorte solicitado"));
+                200, "Gestor Estadual consulta a fonte do seu estado"));
         assertEquals(1, lista.path("content").size());
         JsonNode item = lista.path("content").get(0);
         assertEquals(id, item.path("id").asLong());
         assertEquals(criado.path("tipo").asText(), item.path("tipo").asText());
-        assertEquals("", item.path("empregadoNome").asText(""), "Nome pessoal deve ser minimizado na lista");
-        assertEquals("", item.path(campoNarrativa).asText(""), "Narrativa pessoal deve ser minimizada na lista");
+        assertEquals(c.empregadoA.getNome(), item.path("empregadoNome").asText());
+        assertEquals("", item.path(campoNarrativa).asText(""), "O acesso estadual minimiza a narrativa");
 
-        JsonNode eventos = consultar(c.presidente, rota + "/" + id + "/eventos",
-                "PER004 Presidencia consulta as versoes da fonte institucional");
+        JsonNode eventos = consultar(c.estadualA, rota + "/" + id + "/eventos",
+                "Gestor Estadual consulta as versões da fonte autorizada");
         assertEquals(2, eventos.size());
-        for (int i = 0; i < eventos.size(); i++) {
-            JsonNode evento = eventos.get(i);
-            assertEquals(i + 1, evento.path("numeroVersao").asInt());
-            assertEquals(provaOriginal.get(i).path("hashVersao").asText(), evento.path("hashVersao").asText(),
-                    "Minimizacao da resposta preserva o hash da prova integral armazenada");
-            assertEquals("", evento.path("fotografia").path("empregadoNome").asText(""));
+        for (int versao = 0; versao < eventos.size(); versao++) {
+            JsonNode evento = eventos.get(versao);
+            assertEquals(versao + 1, evento.path("numeroVersao").asInt());
+            assertEquals(provaOriginal.get(versao).path("hashVersao").asText(), evento.path("hashVersao").asText(),
+                    "A consulta estadual preserva o hash da prova integral armazenada");
+            assertEquals(c.empregadoA.getNome(), evento.path("fotografia").path("empregadoNome").asText());
             assertEquals("", evento.path("fotografia").path(campoNarrativa).asText(""));
             assertEquals("", evento.path("usuarioUsername").asText(""));
             assertEquals("", evento.path("justificativa").asText(""));
         }
-        assertFalse(lista.toString().contains(c.empregadoA.getNome()));
-        assertFalse(eventos.toString().contains(c.empregadoA.getNome()));
         assertFalse(eventos.toString().contains(narrativaOriginal));
         assertFalse(eventos.toString().contains(narrativaRetificada));
 
+        executar(c.presidente, get(rota).param("data", DATA.toString())
+                        .param("contratoId", c.contratoA.getId().toString()),
+                403, "A lista de complementos pertence ao fluxo gerencial");
+        executar(c.presidente, get(rota + "/{id}/eventos", id),
+                403, "As versões nominais pertencem ao fluxo gerencial");
+
+        var diaControle = DATA.minusDays(1);
+        var antes = dados(executar(c.presidente, get("/api/painel-executivo")
+                        .param("competencia", "2026-06").param("dataCorte", diaControle.toString()),
+                200, "Agregado executivo anterior ao lançamento de controle")).path("total");
+        enviar(c.localA, "/api/frequencias", mapa("vinculoContratualId", c.vinculoA.getId(),
+                "dataReferencia", diaControle, "status", "PRESENCA",
+                "entrada1", "08:00", "saida1", "12:00", "entrada2", "13:00", "saida2", "17:00",
+                "chaveIdempotencia", "agregado-complemento-" + c.vinculoA.getId(),
+                "justificativaRetificacao", "Registro sintético para o controle do agregado"), 200,
+                "Gestor registra a presença do dia de controle");
+        var executivo = dados(executar(c.presidente, get("/api/painel-executivo")
+                        .param("competencia", "2026-06").param("dataCorte", diaControle.toString()),
+                200, "Presidência consulta o agregado com a presença registrada"));
+        var total = executivo.path("total");
+        assertEquals(antes.path("diasComLancamento").asLong() + 1, total.path("diasComLancamento").asLong());
+        assertEquals(antes.path("presencas").asLong() + 1, total.path("presencas").asLong());
+        assertEquals(antes.path("minutosFisicos").asLong() + 480, total.path("minutosFisicos").asLong());
+        assertFalse(executivo.toString().contains(c.empregadoA.getNome()));
+        assertFalse(executivo.toString().contains(narrativaOriginal));
+        assertFalse(executivo.toString().contains(narrativaRetificada));
+
         executar(c.presidente, post(rota).contentType(APPLICATION_JSON).content(json(corpo)),
-                403, "Consulta institucional nao autoriza cadastrar complemento");
+                403, "O cadastro de complemento pertence ao Gestor Local");
         executar(c.presidente, put(rota + "/{id}", id).contentType(APPLICATION_JSON)
                         .content(json(mapa(campoNarrativa, "Tentativa sem competencia de escrita"))),
-                403, "Consulta institucional nao autoriza retificar complemento");
+                403, "A retificação de complemento pertence ao Gestor Local");
         executar(c.presidente, delete(rota + "/{id}", id),
-                403, "Consulta institucional nao autoriza cancelar complemento");
+                403, "O cancelamento de complemento pertence ao Gestor Local");
         assertEquals(provaOriginal, consultar(c.localA, rota + "/" + id + "/eventos",
-                "Consultas minimizadas e escritas recusadas preservam a prova integral"));
+                "A prova integral permanece idêntica após as consultas e recusas"));
     }
 }

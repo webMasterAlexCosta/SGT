@@ -40,7 +40,7 @@ public interface EmissaoRelatorioAdministrativoRepositorio extends
 
     @Query("""
         select e from EmissaoRelatorioAdministrativo e
-        where e.estado = :estado and e.fim >= :desde
+        where e.estado = :estado and coalesce(e.dataCorte, e.fim) >= :desde
         order by e.geradoEm asc, e.id asc
         """)
     List<EmissaoRelatorioAdministrativo> buscarVigentesAfetaveis(
@@ -62,12 +62,13 @@ public interface EmissaoRelatorioAdministrativoRepositorio extends
     }
 
     @Query("""
-        select e.id as id, e.tipo as tipo, e.inicio as inicio, e.fim as fim,
+        select e.id as id, e.tipo as tipo, e.inicio as inicio, coalesce(e.dataCorte, e.fim) as fim,
                e.contratoIdsCsv as contratoIdsCsv, e.gestaoLocalEscopoId as gestaoLocalEscopoId,
                e.superintendenciaEscopoId as superintendenciaEscopoId,
                e.lotacaoId as lotacaoId, e.jornadaId as jornadaId, e.fonteConhecidaAte as fonteConhecidaAte
         from EmissaoRelatorioAdministrativo e
-        where e.estado = :estado and e.fim >= :desde and (cast(:ate as date) is null or e.inicio <= :ate)
+        where e.estado = :estado and coalesce(e.dataCorte, e.fim) >= :desde
+          and (cast(:ate as date) is null or e.inicio <= :ate)
           and e.id > :ultimoId
         order by e.id asc
         """)

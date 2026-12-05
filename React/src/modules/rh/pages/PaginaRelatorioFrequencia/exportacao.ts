@@ -1,16 +1,26 @@
-interface FrequencyExportFilters { dataInicio: string; dataFim: string; contratosSelecionados?: (string | number)[]; lotacaoSelecionada?: string | number; turnoSelecionado?: string | number; totalColaboradores?: number }
+interface FrequencyExportFilters {
+  dataInicio: string;
+  dataFim: string;
+  dataCorte?: string | null;
+  contratosSelecionados?: (string | number)[];
+  lotacaoSelecionada?: string | number;
+  turnoSelecionado?: string | number;
+  totalColaboradores?: number;
+}
 import { notificar } from "../../../../core/events";
 import { ServicoFrequencia, iniciarDownloadNativo } from "../../../../services/rh/ServicoFrequencia";
 
 const parametrosServidor = ({
   dataInicio,
   dataFim,
+  dataCorte,
   contratosSelecionados = [],
   lotacaoSelecionada,
   turnoSelecionado,
 }: FrequencyExportFilters) => ({
   inicio: dataInicio,
   fim: dataFim,
+  ...(dataCorte ? { dataCorte } : {}),
   ...(contratosSelecionados.length ? { contratoIds: contratosSelecionados } : {}),
   ...(lotacaoSelecionada ? { lotacaoId: lotacaoSelecionada } : {}),
   ...(turnoSelecionado ? { jornadaId: turnoSelecionado } : {}),

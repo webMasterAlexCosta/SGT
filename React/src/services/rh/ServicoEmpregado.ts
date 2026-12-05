@@ -94,19 +94,6 @@ export const ServicoEmpregado = {
     };
   },
 
-  // A frequência usa apenas dados do escopo operacional. Evita chamadas a
-  // cadastros administrativos que o usuário operacional não deve consultar.
-  buscarDadosAuxiliaresFrequencia: async (options: RequestOptions = {}) => {
-    const [resLotacoes, resContratos] = await Promise.all([
-      requisitar<Page<DTO.LotacaoDTO>>({ method: 'GET', url: '/lotacoes', params: { size: CONFIG.PAGINATION_MAX_SIZE }, ...options }),
-      requisitar<Array<DTO.ContratoDTO>>({ method: 'GET', url: '/contratos', ...options }),
-    ]);
-    return {
-      lotacoes: extrairLista(resLotacoes),
-      contratos: extrairLista(resContratos),
-    };
-  },
-
   buscarHistorico: async (id: ResourceIdentifierInput, options: RequestOptions = {}) => { id = exigirIdentificadorRota(id); return requisitar<Array<DTO.HistoricoEmpregadoDTO>>({ method: 'GET', url: `/historicos-empregados/empregado/${id}`, ...options }); },
   
   buscarHistoricoContrato: async (id: ResourceIdentifierInput, options: RequestOptions = {}) => { id = exigirIdentificadorRota(id); return requisitar<Array<DTO.HistoricoVinculoContratoDTO>>({ method: 'GET', url: `/empregados/${id}/historico-contratos`, ...options }); },

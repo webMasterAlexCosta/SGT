@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Exportadores, contexto de sessão e notificações reais. O desenho PDF e o
 // download são fronteiras externas instrumentadas; os dados são sintéticos.
-let gate, release, started, rejectImport, saves, notifications, onToast;
+let gate, release, started, rejectImport, saves, notifications, onToast, tabelasPdf;
 const summary = { efetivoPrevisto: 10, efetivoAlocado: 10, registrosLancados: 10, presentes: 10, ausentes: 0, outrosRegistros: 0, pendentesLancamento: 0, deficitContratual: 0, excedenteContratual: 0, percentualCobertura: 100, percentualAtendimento: 100 };
 const dataBase = { inicio: '2024-02-16', fim: '2024-03-01', periodo: 'QUINZENAL', resumoAtual: summary, resumoAnoAnterior: summary, serieAtual: [], serieAnoAnterior: [], detalhamentoContratos: [], detalhamentoLotacoes: [], detalhamentoTurnos: [], detalhamentoCargos: [], quadroDimensionado: [] };
 const exportContext = { referencia: '2024-03-01', periodoRotulo: 'Quinzenal', comparar: true, contratoNome: 'Contrato C25', escopoSelecionado: 'Escopo C25' };
@@ -13,6 +13,7 @@ beforeEach(() => {
   started = false;
   rejectImport = false;
   saves = [];
+  tabelasPdf = [];
   notifications = [];
   onToast = event => notifications.push(event.detail);
   window.addEventListener('app-show-toast', onToast);
@@ -31,7 +32,7 @@ beforeEach(() => {
       save(name) { saves.push(name); }
     } };
   });
-  vi.doMock('jspdf-autotable', () => ({ default: doc => { doc.lastAutoTable = { finalY: 100 }; } }));
+  vi.doMock('jspdf-autotable', () => ({ default: (doc, tabela) => { tabelasPdf.push(tabela); doc.lastAutoTable = { finalY: 100 }; } }));
 });
 afterEach(() => {
   release();
@@ -144,4 +145,70 @@ describe('FE-02 ano anterior do XLSX acompanha a posição de calendário', () =
     expect(previousValue(rows, '01/02/2026')).toBe(0.5);
     expect(previousValue(rows, '01/03/2026')).toBe(0.9);
   });
+});
+
+describe('Cobertura sem base no indicador de efetivo', () => {
+  it.each([
+    [null, 'Sem base', 'Sem base'],
+    [0, '0%', 0],
+    [100, '100%', 1],
+  ])('preserva a representação da taxa %s em resumo e série', async (taxa, texto, celula) => {
+    const resumoAtual = {
+      ...summary,
+      efetivoPrevisto: taxa == null ? 0 : 10,
+      efetivoAlocado: taxa == null ? 0 : 8,
+      registrosLancados: taxa === 100 ? 8 : 0,
+      presentes: taxa === 100 ? 8 : 0,
+      percentualCobertura: taxa,
+      percentualAtendimento: taxa === 100 ? 80 : taxa,
+    };
+    const dados = { ...dataBase, resumoAtual, serieAtual: [{ data: '2024-03-01', ...resumoAtual }] };
+    const writer = await import('@sgt/core/export/xlsx.js');
+    const download = vi.spyOn(writer, 'baixarArquivoXlsx').mockImplementation(() => {});
+    const exportador = await import('@sgt/modules/painel/components/IndicadorEfetivo/exportacao.js');
+    await exportador.exportarIndicadorEfetivoXlsx(dados, exportContext);
+    const sheets = download.mock.calls[0][0].sheets;
+    const resumo = sheets.find(sheet => sheet.name === 'Resumo').rows;
+    for (const rotulo of ['Cobertura dos alocados', 'Completude dos alocados']) {
+      expect(resumo.find(row => row.cells[0] === rotulo).cells[1].value).toBe(celula);
+    }
+    expect(sheets.find(sheet => sheet.name === 'Serie historica').rows[2].cells[9].value).toBe(celula);
+
+    const pdf = exportador.exportarIndicadorEfetivoPdf(dados, exportContext);
+    await vi.waitFor(() => expect(started).toBe(true));
+    release();
+    await pdf;
+    const linhas = tabelasPdf.flatMap(tabela => tabela.body || []);
+    for (const rotulo of ['Cobertura dos alocados', 'Completude dos alocados']) {
+      expect(linhas.find(linha => linha[0] === rotulo)?.[1]).toBe(texto);
+    }
+    expect(saves).toHaveLength(1);
+  });
+});
+
+it('a exportação gerencial mantém cobertura sem base e atendimento numérico zero com três vagas', async () => {
+  const resumoAtual = {
+    ...summary, efetivoPrevisto: 3, efetivoAlocado: 0, registrosLancados: 0, presentes: 0,
+    percentualCobertura: null, percentualAtendimento: 0,
+  };
+  const dados = { referencia: dataBase.fim, escopo: { nome: 'Gestão sintética' } };
+  const efetivo = { dados: { ...dataBase, resumoAtual }, contexto: exportContext };
+  const writer = await import('@sgt/core/export/xlsx.js');
+  const download = vi.spyOn(writer, 'baixarArquivoXlsx').mockImplementation(() => {});
+  const exportador = await import('@sgt/modules/painel/exportacao.js');
+  await exportador.exportarPainelGerencial(dados, 15, efetivo);
+  const linhas = download.mock.calls[0][0].sheets.flatMap(aba => aba.rows);
+  const cobertura = linhas.find(linha => linha.cells[0] === 'Cobertura dos alocados');
+  const atendimento = linhas.find(linha => linha.cells[0] === 'Presença contratual');
+  expect(cobertura?.cells[1].value).toBe('Sem base');
+  expect(atendimento?.cells[1].value).toBe(0);
+
+  const pdf = exportador.exportarPainelPdf(dados, 15, efetivo);
+  await vi.waitFor(() => expect(started).toBe(true));
+  release();
+  await pdf;
+  const linhasPdf = tabelasPdf.flatMap(tabela => tabela.body || []);
+  expect(linhasPdf.find(linha => linha[0] === 'Cobertura dos alocados')?.[1]).toBe('Sem base');
+  expect(linhasPdf.find(linha => linha[0] === 'Presença contratual')?.[1]).toBe('0%');
+  expect(saves).toHaveLength(1);
 });

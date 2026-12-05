@@ -131,7 +131,8 @@ async function executarFase(fase) {
     check('Opção selecionável declara Pessoa e Contrato reais da fixture', Number(opcao.pessoaId) === pessoaId && Number(opcao.contratoId) === contratoId);
     check('Elegibilidade declara a data, o escopo e a alocação reais', opcao.dataReferencia === data && Number(opcao.lotacaoId) === lotacaoId
       && Number(opcao.jornadaId) === jornadaId && Number(opcao.gestaoLocalId) === Number(fixture.ids.gestao_origem) && Number(opcao.alocacaoId) > 0);
-    if (opcao.pessoaNome) check('Nome da lista é explicitamente cadastral atual', await modal.getByText(`Nome cadastral atual: ${opcao.pessoaNome}`, { exact: true }).isVisible());
+    check('Lista exibe o nome retornado no recorte ou a lacuna de prova',
+      await modal.getByText(opcao.pessoaNome ?? 'Nome não comprovado para a data', { exact: true }).isVisible());
     const pessoaPendente = esperarApi(`/api/vinculos-contratuais/pessoas/${pessoaId}/posicao`, 'GET', url => url.searchParams.get('data') === data);
     const alocacaoPendente = esperarApi(`/api/vinculos-contratuais/${vinculoId}/alocacoes/posicao`, 'GET', url => url.searchParams.get('data') === data);
     await modal.getByRole('button', { name: `Selecionar vínculo ${vinculoId}`, exact: true }).click();

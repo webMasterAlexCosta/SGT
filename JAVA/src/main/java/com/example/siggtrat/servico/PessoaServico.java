@@ -1,5 +1,6 @@
 package com.example.siggtrat.servico;
 
+import com.example.siggtrat.utilitario.UtilitarioCpf;
 import com.example.siggtrat.dominio.pessoa.TipoCorrecaoPessoa;
 import com.example.siggtrat.dominio.acesso.NivelExposicaoDadosPessoais;
 import com.example.siggtrat.dominio.acesso.TipoPermissaoExcepcional;
@@ -68,8 +69,7 @@ public class PessoaServico implements com.example.siggtrat.diagnostico.Diagnosti
         if (!acesso.podeConsultarEmpregados(user) && !acesso.ehPresidente(user)) throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Perfil sem acesso a pessoas.");
         EscopoConsulta escopo = escopoConsulta(user);
         String termo = busca == null || busca.isBlank() ? null : busca.trim().toLowerCase(Locale.ROOT);
-        String cpf = termo == null ? null : termo.replaceAll("\\D", "");
-        if (cpf != null && cpf.isBlank()) cpf = null;
+        String cpf = UtilitarioCpf.digitosParaBusca(termo);
         Pageable limitado = UtilitarioPaginacao.limitarComOrdenacaoFixa(pageable,
                 Sort.by(Sort.Direction.ASC, "nome").and(Sort.by("id")));
         Page<Pessoa> pagina = escopoLeitura != null

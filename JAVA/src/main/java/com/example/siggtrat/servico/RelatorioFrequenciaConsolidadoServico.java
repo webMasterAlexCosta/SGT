@@ -5,8 +5,11 @@ import com.example.siggtrat.dominio.acesso.NivelExposicaoDadosPessoais;
 import com.example.siggtrat.dominio.frequencia.ValidadeOperacionalFrequencia;
 import com.example.siggtrat.dominio.relatorio.TipoRelatorioAdministrativo;
 import com.example.siggtrat.repositorio.EmissaoRelatorioAdministrativoRepositorio.CandidatoInvalidacao;
+import com.example.siggtrat.dto.AcompanhamentoFrequenciaPostoDTO;
 import com.example.siggtrat.dto.IdentidadeHistoricaResolvidaDTO;
+import com.example.siggtrat.dto.FrequenciaExcecaoDTO;
 import com.example.siggtrat.dto.PeriodoAbsenteismoDTO;
+import com.example.siggtrat.dto.PeriodoFrequenciaDTO;
 import com.example.siggtrat.dto.RelatorioAbsenteismoDTO;
 import com.example.siggtrat.dto.RelatorioAbsenteismoPaginaDTO;
 import com.example.siggtrat.dto.RelatorioAbsenteismoResumoDTO;
@@ -15,9 +18,12 @@ import com.example.siggtrat.dto.RelatorioFrequenciaPaginaDTO;
 import com.example.siggtrat.dto.AvisoRevisaoRelatorioDTO;
 import com.example.siggtrat.dto.ContratoOpcaoDTO;
 import com.example.siggtrat.dto.PosicaoTemporalContratoDTO;
+import com.example.siggtrat.dto.VersaoContratoNegocialDTO;
 import com.example.siggtrat.entidade.*;
 import com.example.siggtrat.repositorio.ContratoRepositorio;
 import com.example.siggtrat.repositorio.CalendarioEventoRepositorio;
+import com.example.siggtrat.repositorio.FrequenciaExcecaoRepositorio;
+import com.example.siggtrat.repositorio.FrequenciaExcecaoRepositorio.FolgaAprovada;
 import com.example.siggtrat.repositorio.FrequenciaRepositorio;
 import com.example.siggtrat.repositorio.HistoricoVinculoContratoRepositorio;
 import com.example.siggtrat.repositorio.RelatorioFrequenciaEscalaRepositorio;
@@ -30,6 +36,7 @@ import jakarta.persistence.LockModeType;
 import org.springframework.http.HttpStatus;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -39,7 +46,6 @@ import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.function.Consumer;
 
@@ -52,7 +58,6 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
 
 
     private static final ZoneId ZONA = ZoneId.of("America/Sao_Paulo");
-    private static final int LIMITE_DIAS = 366;
     private static final int TAMANHO_LOTE_FREQUENCIAS = 1000;
     private static final int TAMANHO_PAGINA_MAXIMO = 500;
     public static final int TAMANHO_LOTE_EXPORTACAO = 5000;
@@ -60,6 +65,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
     private final IdentidadeHistoricaServico identidadeHistorica;
     private final HistoricoVinculoContratoRepositorio historicoRepositorio;
     private final FrequenciaRepositorio frequenciaRepositorio;
+    private final FrequenciaExcecaoRepositorio frequenciaExcecaoRepositorio;
     private final ContratoRepositorio contratoRepositorio;
     private final AcessoOrganizacionalServico acessoOrganizacionalServico;
     private final ConfiguracaoServico configuracaoServico;
@@ -78,6 +84,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
             IdentidadeHistoricaServico identidadeHistorica,
             HistoricoVinculoContratoRepositorio historicoRepositorio,
             FrequenciaRepositorio frequenciaRepositorio,
+            FrequenciaExcecaoRepositorio frequenciaExcecaoRepositorio,
             ContratoRepositorio contratoRepositorio,
             AcessoOrganizacionalServico acessoOrganizacionalServico,
             ConfiguracaoServico configuracaoServico,
@@ -92,6 +99,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         this.identidadeHistorica = identidadeHistorica;
         this.historicoRepositorio = historicoRepositorio;
         this.frequenciaRepositorio = frequenciaRepositorio;
+        this.frequenciaExcecaoRepositorio = frequenciaExcecaoRepositorio;
         this.contratoRepositorio = contratoRepositorio;
         this.acessoOrganizacionalServico = acessoOrganizacionalServico;
         this.configuracaoServico = configuracaoServico;
@@ -150,6 +158,29 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         return ordenados;
     }
 
+    public RelatorioFrequenciaConsolidadoDTO gerarOficial(LocalDate inicio, LocalDate fim,
+            Collection<Long> contratoIds, Long lotacaoId, Long jornadaId) {
+        return gerarOficial(PeriodoFrequenciaDTO.apurar(inicio, fim), contratoIds, lotacaoId, jornadaId);
+    }
+
+    public RelatorioFrequenciaConsolidadoDTO gerarOficial(PeriodoFrequenciaDTO periodo,
+            Collection<Long> contratoIds, Long lotacaoId, Long jornadaId) {
+        LocalDate inicio = periodo.inicio();
+        if (periodo.semDiasConcluidos()) {
+            validarEscopoFrequenciaSemDias(contratoIds);
+            return new RelatorioFrequenciaConsolidadoDTO(true, CalculoFrequenciaServico.CALCULO_VERSAO,
+                    inicio, periodo.fim(), List.of(), List.of(), new AcumuladorTotais().paraDTO(),
+                    AvisoRevisaoRelatorioDTO.definitivo(), periodo);
+        }
+        return gerar(inicio, periodo.dataCorte(), contratoIds, lotacaoId, jornadaId).paraConsulta(periodo);
+    }
+
+    public void validarEscopoFrequenciaSemDias(Collection<Long> contratoIds) {
+        EscopoConsulta escopo = escopoAtual(acessoOrganizacionalServico.usuarioAtual());
+        if (contratoIds != null && !contratoIds.isEmpty()) resolverContratos(contratoIds, escopo);
+    }
+
+    /** Leitura do intervalo da emissão administrativa, inclusive para reconstituir o acervo. */
     public RelatorioFrequenciaConsolidadoDTO gerar(LocalDate inicio, LocalDate fim,
                                                     Collection<Long> contratoIds,
                                                     Long lotacaoId, Long jornadaId) {
@@ -186,8 +217,23 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
     public RelatorioFrequenciaPaginaDTO gerarPagina(
             LocalDate inicio, LocalDate fim, Collection<Long> contratoIds,
             Long lotacaoId, Long jornadaId, Integer paginaSolicitada, Integer tamanhoSolicitado) {
-        ContextoApuracao contexto = prepararContexto(inicio, fim, contratoIds, lotacaoId, jornadaId);
+        return gerarPagina(PeriodoFrequenciaDTO.apurar(inicio, fim), contratoIds, lotacaoId, jornadaId,
+                paginaSolicitada, tamanhoSolicitado);
+    }
+
+    public RelatorioFrequenciaPaginaDTO gerarPagina(
+            PeriodoFrequenciaDTO periodo, Collection<Long> contratoIds,
+            Long lotacaoId, Long jornadaId, Integer paginaSolicitada, Integer tamanhoSolicitado) {
+        LocalDate inicio = periodo.inicio();
         int tamanho = Math.min(Math.max(tamanhoSolicitado == null ? 100 : tamanhoSolicitado, 25), TAMANHO_PAGINA_MAXIMO);
+        if (periodo.semDiasConcluidos()) {
+            validarEscopoFrequenciaSemDias(contratoIds);
+            return new RelatorioFrequenciaPaginaDTO(true, CalculoFrequenciaServico.CALCULO_VERSAO,
+                    inicio, periodo.fim(), List.of(), List.of(), 0, 0, tamanho, 0, true, true,
+                    AvisoRevisaoRelatorioDTO.definitivo(), periodo);
+        }
+        LocalDate corte = periodo.dataCorte();
+        ContextoApuracao contexto = prepararContexto(inicio, corte, contratoIds, lotacaoId, jornadaId);
         long total = contarColaboradores(contexto);
         int totalPaginas = total == 0 ? 0 : (int) Math.ceil(total / (double) tamanho);
         int pagina = Math.max(0, paginaSolicitada == null ? 0 : paginaSolicitada);
@@ -195,12 +241,13 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         else pagina = 0;
 
         List<Long> ids = buscarIdsColaboradores(contexto, (long) pagina * tamanho, tamanho);
-        List<RelatorioFrequenciaConsolidadoDTO.Linha> registros = gerarLinhasDoLote(contexto, ids);
+        List<RelatorioFrequenciaConsolidadoDTO.Linha> registros = gerarLinhasDoLote(contexto, ids).stream()
+                .map(RelatorioFrequenciaConsolidadoDTO.Linha::comContratoIdentificado).toList();
         return new RelatorioFrequenciaPaginaDTO(
                 true,
                 CalculoFrequenciaServico.CALCULO_VERSAO,
                 inicio,
-                fim,
+                corte,
                 List.copyOf(contexto.idsContratos()),
                 registros,
                 total,
@@ -209,7 +256,8 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
                 totalPaginas,
                 pagina == 0,
                 totalPaginas == 0 || pagina >= totalPaginas - 1,
-                aviso(inicio, fim, contratoIds, lotacaoId, jornadaId)
+                aviso(inicio, corte, contratoIds, lotacaoId, jornadaId),
+                periodo
         );
     }
 
@@ -337,7 +385,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         if (!periodo.temDiasApurados()) {
             if (contratos != null && !contratos.isEmpty()) resolverContratos(contratos, escopo);
             return new ContextoApuracao(usuario, periodo.inicio(), periodo.dataCorte(), Set.of(),
-                    lotacao, jornada, Map.of(), escopo);
+                    lotacao, jornada, Map.of(), escopo, Map.of());
         }
         return prepararContexto(periodo.inicio(), periodo.dataCorte(), contratos, lotacao, jornada, gestao, estado, usuario, escopo);
     }
@@ -394,12 +442,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         Set<LocalDate> datas = new TreeSet<>();
         if (anterior != null) datas.add(anterior.getData());
         if (novo != null) datas.add(novo.getData());
-        EscopoConsulta atual = escopoAtual(acessoOrganizacionalServico.usuarioAtual());
-        Long gestao = intersecao(atual.gestaoLocalId(), emissao.getGestaoLocalEscopoId());
-        Long se = intersecao(atual.superintendenciaId(), emissao.getSuperintendenciaEscopoId());
-        Collection<Long> filtro = emissao.getContratoIdsCsv() == null || emissao.getContratoIdsCsv().isBlank()
-                ? List.of() : Arrays.stream(emissao.getContratoIdsCsv().split(",")).map(String::trim).map(Long::valueOf).toList();
-        List<Long> contratos = relatorioEscalaRepositorio.listarContratosCandidatos(filtro, gestao, se);
+        List<Long> contratos = contratosDaEmissao(emissao);
         if (contratos.isEmpty()) return false;
         Long fonteId = novo == null ? anterior.getId() : novo.getId();
         for (LocalDate data : datas) {
@@ -416,23 +459,68 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
                 if (ids.isEmpty()) break;
                 List<HistoricoVinculoContrato> alocacoes = carregarAlocacoesDoLote(contexto, ids);
                 Map<Long, List<HistoricoVinculoContrato>> porEmpregado = agruparAlocacoesPorEmpregado(alocacoes);
-                Map<ChaveDia, Frequencia> frequencias = carregarFrequenciasEmLotes(ids, data, data);
+                FontesDoLote fontes = carregarFontesEmLotes(porEmpregado.keySet(), data, data);
                 boolean alterou = false;
                 for (var entrada : porEmpregado.entrySet()) {
                     HistoricoVinculoContrato alocacao = vigenteMaisRecente(entrada.getValue(), data, contexto.escopo());
                     if (alocacao == null) continue;
-                    Frequencia frequencia = frequencias.get(new ChaveDia(entrada.getKey(), data));
+                    Frequencia frequencia = fontes.frequencias().get(new ChaveDia(entrada.getKey(), data));
                     if (!frequenciaPertenceAlocacao(frequencia, alocacao)) frequencia = null;
-                    var diaAntes = criarDia(alocacao, data, frequencia, antes);
-                    var diaDepois = criarDia(alocacao, data, frequencia, depois);
+                    boolean folga = fontes.folgaAprovada(entrada.getKey(), data);
+                    var diaAntes = criarDia(alocacao, data, frequencia, antes, folga);
+                    var diaDepois = criarDia(alocacao, data, frequencia, depois, folga);
                     if (resultadoDiarioDiferente(emissao.getTipo(), diaAntes, diaDepois)) { alterou = true; break; }
                 }
-                liberarFontesCalendario(alocacoes, frequencias.values());
+                liberarFontesCalendario(alocacoes, fontes.frequencias().values());
                 if (alterou) return true;
                 ultimoId = ids.get(ids.size() - 1);
             }
         }
         return false;
+    }
+
+    boolean folgaAlteraResultado(CandidatoInvalidacao emissao,
+            FrequenciaExcecaoDTO anterior, FrequenciaExcecaoDTO atual) {
+        List<Long> contratos = contratosDaEmissao(emissao);
+        if (contratos.isEmpty()) return false;
+        return java.util.stream.Stream.of(anterior, atual).filter(Objects::nonNull).anyMatch(fonte -> {
+            LocalDate inicio = fonte.dataInicio().isAfter(emissao.getInicio()) ? fonte.dataInicio() : emissao.getInicio();
+            LocalDate fim = fonte.dataFim().isBefore(emissao.getFim()) ? fonte.dataFim() : emissao.getFim();
+            if (inicio.isAfter(fim)) return false;
+            ContextoApuracao contexto = prepararContexto(inicio, fim, contratos, emissao.getLotacaoId(),
+                    emissao.getJornadaId(), emissao.getGestaoLocalEscopoId(), emissao.getSuperintendenciaEscopoId());
+            Long empregadoId = fonte.empregadoId();
+            List<HistoricoVinculoContrato> alocacoes = carregarAlocacoesDoLote(contexto, List.of(empregadoId), false);
+            if (alocacoes.isEmpty()) return false;
+            FontesDoLote fontes = carregarFontesEmLotes(List.of(empregadoId), inicio, fim);
+            for (LocalDate data = inicio; !data.isAfter(fim); data = data.plusDays(1)) {
+                boolean tinhaFolga = folgaAbrange(anterior, empregadoId, data);
+                boolean temFolga = folgaAbrange(atual, empregadoId, data);
+                if (tinhaFolga == temFolga) continue;
+                HistoricoVinculoContrato alocacao = vigenteMaisRecente(alocacoes, data, contexto.escopo());
+                if (alocacao == null) continue;
+                Frequencia frequencia = fontes.frequencias().get(new ChaveDia(empregadoId, data));
+                if (!frequenciaPertenceAlocacao(frequencia, alocacao)) frequencia = null;
+                List<CalendarioEvento> eventos = contexto.calendario().getOrDefault(data, List.of());
+                if (resultadoDiarioDiferente(emissao.getTipo(), criarDia(alocacao, data, frequencia, eventos, tinhaFolga),
+                        criarDia(alocacao, data, frequencia, eventos, temFolga))) return true;
+            }
+            return false;
+        });
+    }
+
+    private boolean folgaAbrange(FrequenciaExcecaoDTO fonte, Long empregadoId, LocalDate data) {
+        return fonte != null && empregadoId.equals(fonte.empregadoId())
+                && !data.isBefore(fonte.dataInicio()) && !data.isAfter(fonte.dataFim());
+    }
+
+    private List<Long> contratosDaEmissao(CandidatoInvalidacao emissao) {
+        EscopoConsulta atual = escopoAtual(acessoOrganizacionalServico.usuarioAtual());
+        Long gestao = intersecao(atual.gestaoLocalId(), emissao.getGestaoLocalEscopoId());
+        Long se = intersecao(atual.superintendenciaId(), emissao.getSuperintendenciaEscopoId());
+        Collection<Long> filtro = emissao.getContratoIdsCsv() == null || emissao.getContratoIdsCsv().isBlank()
+                ? List.of() : Arrays.stream(emissao.getContratoIdsCsv().split(",")).map(String::trim).map(Long::valueOf).toList();
+        return relatorioEscalaRepositorio.listarContratosCandidatos(filtro, gestao, se);
     }
 
     private List<CalendarioEvento> calendarioComFonte(List<CalendarioEvento> demais,
@@ -506,7 +594,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         return new ContextoApuracao(usuario, inicio, fim, idsContratos, lotacaoId, jornadaId,
                 Map.copyOf(calendario), new EscopoConsulta(escopoBase.gestaoLocalId(),
                         escopoBase.superintendenciaId(), escopoBase.operacional(), escopoBase.pares(), faixas,
-                        escopoBase.conhecidoAte()));
+                        escopoBase.conhecidoAte()), faixasPorContrato(faixas));
     }
 
     private long contarColaboradores(ContextoApuracao contexto) {
@@ -674,28 +762,11 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
 
     private List<RelatorioFrequenciaConsolidadoDTO.Linha> gerarLinhasDoLote(
             ContextoApuracao contexto, Collection<Long> empregadoIds) {
-        List<HistoricoVinculoContrato> alocacoes = carregarAlocacoesDoLote(contexto, empregadoIds);
-        if (alocacoes.isEmpty()) return List.of();
-        Map<Long, List<HistoricoVinculoContrato>> alocacoesPorEmpregado = agruparAlocacoesPorEmpregado(alocacoes);
-        Map<ChaveDia, Frequencia> frequencias = carregarFrequenciasEmLotes(
-                alocacoesPorEmpregado.keySet(), contexto.inicio(), contexto.fim());
-
         Map<String, LinhaAcumulada> linhas = new LinkedHashMap<>();
-        for (Map.Entry<Long, List<HistoricoVinculoContrato>> entrada : alocacoesPorEmpregado.entrySet()) {
-            Long empregadoId = entrada.getKey();
-            List<HistoricoVinculoContrato> doEmpregado = entrada.getValue();
-            for (LocalDate data = contexto.inicio(); !data.isAfter(contexto.fim()); data = data.plusDays(1)) {
-                HistoricoVinculoContrato alocacao = vigenteMaisRecente(doEmpregado, data, contexto.escopo());
-                if (alocacao == null) continue;
-                String chave = chaveAlocacao(alocacao);
-                LinhaAcumulada linha = linhas.computeIfAbsent(chave, ignorado -> new LinhaAcumulada(
-                        alocacao, minimizador.nivelPadrao(contexto.usuario())));
-                Frequencia frequencia = frequencias.get(new ChaveDia(empregadoId, data));
-                if (!frequenciaPertenceAlocacao(frequencia, alocacao)) frequencia = null;
-                linha.adicionar(data, criarDia(alocacao, data, frequencia,
-                        contexto.calendario().getOrDefault(data, List.of())), frequencia);
-            }
-        }
+        percorrerDiasDoLote(contexto, empregadoIds, true, (data, alocacao, frequencia, dia) ->
+                linhas.computeIfAbsent(chaveAlocacao(alocacao), ignorado -> new LinhaAcumulada(
+                        alocacao, minimizador.nivelPadrao(contexto.usuario())))
+                        .adicionar(alocacao, data, dia, frequencia, identidadeDoDia(contexto, alocacao, data)));
         return linhas.values().stream()
                 .map(LinhaAcumulada::paraDTO)
                 .sorted(Comparator.comparing(RelatorioFrequenciaConsolidadoDTO.Linha::nome,
@@ -715,16 +786,16 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         List<HistoricoVinculoContrato> alocacoes = carregarAlocacoesDoLote(contexto, empregadoIds, comIdentidade);
         if (alocacoes.isEmpty()) return;
         Map<Long, List<HistoricoVinculoContrato>> porEmpregado = agruparAlocacoesPorEmpregado(alocacoes);
-        Map<ChaveDia, Frequencia> frequencias = carregarFrequenciasEmLotes(porEmpregado.keySet(),
-                contexto.inicio(), contexto.fim());
+        FontesDoLote fontes = carregarFontesEmLotes(porEmpregado.keySet(), contexto.inicio(), contexto.fim());
         for (var entrada : porEmpregado.entrySet()) {
             for (LocalDate data = contexto.inicio(); !data.isAfter(contexto.fim()); data = data.plusDays(1)) {
                 HistoricoVinculoContrato alocacao = vigenteMaisRecente(entrada.getValue(), data, contexto.escopo());
                 if (alocacao == null) continue;
-                Frequencia frequencia = frequencias.get(new ChaveDia(entrada.getKey(), data));
+                Frequencia frequencia = fontes.frequencias().get(new ChaveDia(entrada.getKey(), data));
                 if (!frequenciaPertenceAlocacao(frequencia, alocacao)) frequencia = null;
                 consumidor.aceitar(data, alocacao, frequencia,
-                        criarDia(alocacao, data, frequencia, contexto.calendario().getOrDefault(data, List.of())));
+                        criarDia(alocacao, data, frequencia, contexto.calendario().getOrDefault(data, List.of()),
+                                fontes.folgaAprovada(entrada.getKey(), data)));
             }
         }
     }
@@ -734,7 +805,8 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         Map<String, AbsenteismoAcumulado> linhas = new LinkedHashMap<>();
         percorrerDiasDoLote(contexto, empregadoIds, true, (data, alocacao, frequencia, dia) ->
                 linhas.computeIfAbsent(chaveAlocacao(alocacao), k -> new AbsenteismoAcumulado(
-                        alocacao, minimizador.nivelPadrao(contexto.usuario()))).adicionar(data, dia, frequencia));
+                        alocacao, minimizador.nivelPadrao(contexto.usuario()))).adicionar(data, dia, frequencia,
+                                identidadeDoDia(contexto, alocacao, data)));
         return linhas.values().stream().map(AbsenteismoAcumulado::paraDTO)
                 .sorted(Comparator.comparing(RelatorioAbsenteismoDTO::nome,
                         Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER))).toList();
@@ -766,14 +838,92 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
                 String uf = h.getSuperintendenciaSnapshotUf();
                 if (uf == null || uf.isBlank()) uf = ufs.get(h.getSuperintendenciaSnapshotId());
                 String status = normalizar(dia.status());
+                boolean elegivel = !Boolean.TRUE.equals(dia.folgaRemuneradaAprovada());
                 consumidor.accept(new DiaExecutivo(data, uf, dia.diaTrabalho(), dia.lancado(),
-                        ConstantesDominio.FREQ_FALTA.equals(status), ConstantesDominio.FREQ_ATESTADO.equals(status),
+                        elegivel && ConstantesDominio.FREQ_FALTA.equals(status),
+                        elegivel && ConstantesDominio.FREQ_ATESTADO.equals(status),
                         ConstantesDominio.FREQ_PRESENCA.equals(status), ConstantesDominio.FREQ_PRESENCA_PARCIAL.equals(status),
                         dia.minutosFisicos(), dia.minutosPagaveis()));
             });
             ultimoId = ids.getLast();
             if (TransactionSynchronizationManager.isCurrentTransactionReadOnly()) entityManager.clear();
         } while (true);
+    }
+
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, timeout = 90)
+    public AcompanhamentoFrequenciaPostoDTO acompanharPosto(ResolvedorPeriodoPainel.Granularidade granularidade,
+            LocalDate referencia, Long lotacaoId, Long jornadaId) {
+        UsuarioAplicacao usuario = acessoOrganizacionalServico.usuarioAtual();
+        if (!acessoOrganizacionalServico.ehOperacional(usuario)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Consulta reservada ao Operacional.");
+        }
+        if (lotacaoId == null || jornadaId == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione a lotação e o turno do posto.");
+        }
+        Lotacao lotacao = entityManager.find(Lotacao.class, lotacaoId);
+        Jornada jornada = entityManager.find(Jornada.class, jornadaId);
+        if (!acessoOrganizacionalServico.podeLancarFrequenciaDiaria(usuario, lotacao, jornada)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "A lotação e o turno não pertencem ao seu posto.");
+        }
+
+        LocalDate hoje = RelogioSistema.hoje();
+        if (referencia == null || referencia.isAfter(hoje)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecione uma referência até hoje em Brasília.");
+        }
+        var periodo = ResolvedorPeriodoPainel.resolver(granularidade.name(), referencia);
+        LocalDate inicio = periodo.inicio(), fim = periodo.fim();
+        EscopoConsulta escopo = escopoAtual(usuario);
+        var contexto = prepararContexto(inicio, fim, null, lotacaoId, jornadaId,
+                null, null, usuario, escopo);
+
+        boolean porMes = granularidade == ResolvedorPeriodoPainel.Granularidade.TRIMESTRAL
+                || granularidade == ResolvedorPeriodoPainel.Granularidade.ANUAL;
+        Map<LocalDate, AcumuladorPosto> porFaixa = new LinkedHashMap<>();
+        for (LocalDate data = inicio; !data.isAfter(fim); data = porMes ? data.plusMonths(1) : data.plusDays(1)) {
+            porFaixa.put(data, new AcumuladorPosto());
+        }
+        AcumuladorPosto total = new AcumuladorPosto();
+        long ultimoId = 0L;
+        while (true) {
+            var ids = buscarIdsColaboradoresAposId(contexto, ultimoId, TAMANHO_LOTE_FREQUENCIAS);
+            if (ids.isEmpty()) break;
+            percorrerDiasDoLote(contexto, ids, false, (data, alocacao, frequencia, dia) -> {
+                porFaixa.get(porMes ? data.withDayOfMonth(1) : data).somar(dia);
+                total.somar(dia);
+            });
+            ultimoId = ids.getLast();
+            if (TransactionSynchronizationManager.isCurrentTransactionReadOnly()) entityManager.clear();
+        }
+        var faixas = porFaixa.entrySet().stream().map(faixa -> {
+            LocalDate inicioFaixa = faixa.getKey();
+            LocalDate fimFaixa = porMes ? inicioFaixa.plusMonths(1).minusDays(1) : inicioFaixa;
+            return new AcompanhamentoFrequenciaPostoDTO.Faixa(inicioFaixa,
+                    fimFaixa.isAfter(fim) ? fim : fimFaixa, faixa.getValue().paraDto());
+        }).toList();
+        return new AcompanhamentoFrequenciaPostoDTO(inicio, fim, fim.equals(hoje), total.paraDto(), faixas);
+    }
+
+    private static final class AcumuladorPosto {
+        private long previstos, lancados, presencas, parciais, faltas, atestados, minutosFisicos;
+
+        void somar(RelatorioFrequenciaConsolidadoDTO.Dia dia) {
+            if (dia.diaTrabalho()) {
+                previstos++;
+                if (dia.lancado()) lancados++;
+            }
+            if (ConstantesDominio.FREQ_PRESENCA.equalsIgnoreCase(dia.status())) presencas++;
+            if (ConstantesDominio.FREQ_PRESENCA_PARCIAL.equalsIgnoreCase(dia.status())) parciais++;
+            if (!Boolean.TRUE.equals(dia.folgaRemuneradaAprovada())) {
+                if (ConstantesDominio.FREQ_FALTA.equalsIgnoreCase(dia.status())) faltas++;
+                if (ConstantesDominio.FREQ_ATESTADO.equalsIgnoreCase(dia.status())) atestados++;
+            }
+            minutosFisicos += dia.minutosFisicos();
+        }
+
+        AcompanhamentoFrequenciaPostoDTO.Totais paraDto() {
+            return new AcompanhamentoFrequenciaPostoDTO.Totais(previstos, lancados, previstos - lancados,
+                    presencas, parciais, faltas, atestados, minutosFisicos);
+        }
     }
 
     private record ContextoApuracao(
@@ -784,14 +934,20 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
             Long lotacaoId,
             Long jornadaId,
             Map<LocalDate, List<CalendarioEvento>> calendario,
-            EscopoConsulta escopo
+            EscopoConsulta escopo,
+            Map<Long, List<FaixaResponsabilidade>> faixasPorContrato
     ) {}
 
-    private Map<ChaveDia, Frequencia> carregarFrequenciasEmLotes(
-            Collection<Long> empregadosIds, LocalDate inicio, LocalDate fim) {
-        Map<ChaveDia, Frequencia> resultado = new HashMap<>();
-        if (empregadosIds == null || empregadosIds.isEmpty()) return resultado;
+    private record FontesDoLote(Map<ChaveDia, Frequencia> frequencias,
+                               Map<Long, List<FolgaAprovada>> folgas) {
+        boolean folgaAprovada(Long empregadoId, LocalDate data) {
+            return folgas.getOrDefault(empregadoId, List.of()).stream().anyMatch(folga -> folga.cobre(data));
+        }
+    }
 
+    private FontesDoLote carregarFontesEmLotes(Collection<Long> empregadosIds, LocalDate inicio, LocalDate fim) {
+        Map<ChaveDia, Frequencia> frequencias = new HashMap<>();
+        Map<Long, List<FolgaAprovada>> folgas = new HashMap<>();
         List<Long> ids = new ArrayList<>(empregadosIds);
         for (int inicioLote = 0; inicioLote < ids.size(); inicioLote += TAMANHO_LOTE_FREQUENCIAS) {
             int fimLote = Math.min(inicioLote + TAMANHO_LOTE_FREQUENCIAS, ids.size());
@@ -799,11 +955,14 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
             for (Frequencia frequencia : frequenciaRepositorio
                     .findByEmpregadoIdInAndDataReferenciaBetweenAndValidadeOperacional(
                             lote, inicio, fim, ValidadeOperacionalFrequencia.VALIDA)) {
-                resultado.put(new ChaveDia(
+                frequencias.put(new ChaveDia(
                         frequencia.getEmpregado().getId(), frequencia.getDataReferencia()), frequencia);
             }
+            for (FolgaAprovada folga : frequenciaExcecaoRepositorio.buscarFolgasAprovadas(lote, inicio, fim)) {
+                folgas.computeIfAbsent(folga.getEmpregadoId(), ignorado -> new ArrayList<>()).add(folga);
+            }
         }
-        return resultado;
+        return new FontesDoLote(frequencias, folgas);
     }
 
     private List<Contrato> resolverContratos(Collection<Long> contratoIds, EscopoConsulta escopo) {
@@ -818,20 +977,155 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
                 .toList();
     }
 
-    /** Opções sem corte incluem o acervo histórico; datas opcionais recortam sua responsabilidade. */
+    public String rotuloContratosSelecionados(Collection<Long> contratoIds, LocalDate inicio, LocalDate fim,
+            LocalDate corte) {
+        return rotuloContratosSelecionados(contratoIds, inicio, fim, corte, null, null, null);
+    }
+
+    String rotuloContratosSelecionados(Collection<Long> contratoIds, LocalDate inicio, LocalDate fim, LocalDate corte,
+            Long gestaoLocalId, Long superintendenciaId, Instant conhecidoAte) {
+        if (contratoIds == null || contratoIds.isEmpty()) return IdentificacaoContratualDocumento.TODOS_AUTORIZADOS;
+        EscopoConsulta atual = escopoAtual(acessoOrganizacionalServico.usuarioAtual());
+        EscopoConsulta escopo = new EscopoConsulta(intersecao(atual.gestaoLocalId(), gestaoLocalId),
+                intersecao(atual.superintendenciaId(), superintendenciaId), atual.operacional(), atual.pares(),
+                List.of(), conhecidoAte == null ? atual.conhecidoAte() : conhecidoAte);
+        List<Contrato> contratos = resolverContratos(contratoIds, escopo);
+        var leitura = motorContrato.carregarLeitura(contratos.stream().map(Contrato::getId).toList());
+        LocalDate referencia = referenciaDaSelecao(inicio);
+        boolean semDias = corte == null || corte.isBefore(inicio);
+        LocalDate limite = semDias ? fim : corte;
+        Map<Long, List<FaixaResponsabilidade>> faixas = semDias
+                ? Map.of() : faixasPorContrato(reconstruirFaixas(contratos, inicio, limite, escopo, leitura));
+
+        return contratos.stream()
+                .map(contrato -> {
+                    String rotulo = rotuloDasFaixas(faixas.getOrDefault(contrato.getId(), List.of()));
+                    if (rotulo != null) return rotulo;
+                    var posicao = posicaoNoEscopo(contrato, referencia, escopo, leitura);
+                    return rotuloDaPosicao(contrato.getId(), posicao, limite);
+                })
+                .collect(java.util.stream.Collectors.joining(", "));
+    }
+
+    private static LocalDate referenciaDaSelecao(LocalDate inicio) {
+        // Sem dias concluídos, o primeiro dia disponível identifica o filtro sem avançar o corte.
+        LocalDate hoje = RelogioSistema.hoje();
+        return inicio.isAfter(hoje) ? hoje : inicio;
+    }
+
+    private static String rotuloDasFaixas(List<FaixaResponsabilidade> faixas) {
+        var identificacao = new IdentificacaoContratualDocumento();
+        for (var faixa : faixas) {
+            if (faixa.identidadeDocumento() != null) {
+                identificacao.adicionar(faixa.identidadeDocumento(), faixa.inicio(), faixa.fim());
+            }
+        }
+        return identificacao.texto();
+    }
+
+    private PosicaoTemporalContratoDTO posicaoNoEscopo(Contrato contrato, LocalDate referencia, EscopoConsulta escopo,
+            LeituraHistoricaContratos leitura) {
+        if (escopo.gestaoLocalId() != null || escopo.superintendenciaId() != null) {
+            GestaoLocal gestao = gestaoContratoTemporal.gestaoEm(contrato, referencia, escopo.conhecidoAte(), leitura);
+            if (gestao == null
+                    || escopo.gestaoLocalId() != null && !Objects.equals(escopo.gestaoLocalId(), gestao.getId())
+                    || escopo.superintendenciaId() != null && (gestao.getSuperintendencia() == null
+                        || !Objects.equals(escopo.superintendenciaId(), gestao.getSuperintendencia().getId()))) {
+                return null;
+            }
+        }
+        return motorContrato.reconstruirPosicao(contrato, referencia, escopo.conhecidoAte(), leitura);
+    }
+
+    private static String rotuloDaPosicao(Long id, PosicaoTemporalContratoDTO posicao, LocalDate limite) {
+        String rotulo = rotuloComprovado(id, posicao == null ? null : posicao.versaoContratual());
+        return futuroNoRecorte(posicao, limite)
+                ? IdentificacaoContratualDocumento.rotuloFuturo(rotulo, posicao.vigenciaInicio())
+                : rotulo;
+    }
+
+    private static boolean futuroNoRecorte(PosicaoTemporalContratoDTO posicao, LocalDate limite) {
+        return posicao != null && posicao.versaoContratual() != null
+                && posicao.situacaoTemporal() == SituacaoTemporalContrato.FUTURO
+                && limite.isBefore(posicao.vigenciaInicio());
+    }
+
+    private static String rotuloComprovado(Long contratoId, VersaoContratoNegocialDTO versao) {
+        return IdentificacaoContratualDocumento.rotulo(contratoId,
+                versao == null ? null : versao.numeroContrato(), versao == null ? null : versao.anoContrato());
+    }
+
+    private static Map<Long, List<FaixaResponsabilidade>> faixasPorContrato(List<FaixaResponsabilidade> faixas) {
+        return faixas.stream().collect(java.util.stream.Collectors.groupingBy(FaixaResponsabilidade::contratoId));
+    }
+
+    private String identidadeDoDia(ContextoApuracao contexto, HistoricoVinculoContrato alocacao, LocalDate data) {
+        Long contratoId = alocacao.getContrato().getId();
+        for (var faixa : contexto.faixasPorContrato().getOrDefault(contratoId, List.of())) {
+            if (!data.isBefore(faixa.inicio()) && !data.isAfter(faixa.fim()) && faixa.identidadeDocumento() != null) {
+                return faixa.identidadeDocumento();
+            }
+        }
+        String numeroComprovado = alocacao instanceof FotografiaCanonica ? null : alocacao.getContratoSnapshotNumero();
+        return IdentificacaoContratualDocumento.rotulo(contratoId, numeroComprovado, null);
+    }
+
+    public String rotuloLotacaoSelecionada(Long id) {
+        var lotacao = entityManager.find(Lotacao.class, id);
+        return acessoOrganizacionalServico.podeAcessarLotacao(acessoOrganizacionalServico.usuarioAtual(), lotacao)
+                ? lotacao.getNome() : "Lotação selecionada";
+    }
+
+    public String rotuloJornadaSelecionada(Long id) {
+        var jornada = entityManager.find(Jornada.class, id);
+        return acessoOrganizacionalServico.podeAcessarJornada(acessoOrganizacionalServico.usuarioAtual(), jornada)
+                ? jornada.getDescricao() : "Turno selecionado";
+    }
+
+    /** Com datas, as opções seguem o corte oficial e a mesma identidade comprovada do documento. */
     public List<ContratoOpcaoDTO> contratosParaFiltros(LocalDate inicio, LocalDate fim) {
-        if (inicio != null && fim == null) fim = inicio;
-        if (fim != null && inicio == null) inicio = fim;
-        if (inicio != null) validarPeriodo(inicio, fim);
         EscopoConsulta escopo = escopoAtual(acessoOrganizacionalServico.usuarioAtual());
         List<Contrato> contratos = resolverContratos(null, escopo);
-        LeituraHistoricaContratos entradas = inicio == null ? null : motorContrato.carregarLeitura(
-                contratos.stream().map(Contrato::getId).toList());
-        Set<Long> permitidos = inicio == null ? null : reconstruirFaixas(contratos, inicio, fim, escopo, entradas).stream()
-                .map(FaixaResponsabilidade::contratoId).collect(java.util.stream.Collectors.toSet());
-        return contratos.stream().filter(c -> permitidos == null || permitidos.contains(c.getId()))
-                .map(c -> new ContratoOpcaoDTO(c.getId(), c.getNumeroContrato(), c.getDescricao(), c.getAtivo(), null))
+        if (inicio == null && fim == null) {
+            return contratos.stream()
+                    .map(c -> new ContratoOpcaoDTO(c.getId(), c.getNumeroContrato(), c.getAnoContrato(),
+                            c.getDescricao(), c.getAtivo(), null))
+                    .toList();
+        }
+        var periodo = PeriodoFrequenciaDTO.apurar(inicio == null ? fim : inicio, fim == null ? inicio : fim);
+        LocalDate referencia = referenciaDaSelecao(periodo.inicio());
+        LocalDate inicioConsulta = periodo.semDiasConcluidos() ? referencia : periodo.inicio();
+        LocalDate fimConsulta = periodo.semDiasConcluidos() ? referencia : periodo.dataCorte();
+        var leitura = motorContrato.carregarLeitura(contratos.stream().map(Contrato::getId).toList());
+        var faixas = faixasPorContrato(reconstruirFaixas(contratos, inicioConsulta, fimConsulta, escopo, leitura));
+        LocalDate limite = periodo.fimDaResposta();
+        return contratos.stream()
+                .map(c -> {
+                    var faixasContrato = faixas.get(c.getId());
+                    if (faixasContrato != null) return opcaoDoRecorte(c, faixasContrato);
+                    if (escopo.operacional()) return null;
+                    var posicao = posicaoNoEscopo(c, referencia, escopo, leitura);
+                    if (!futuroNoRecorte(posicao, limite)) return null;
+                    var versao = posicao.versaoContratual();
+                    return new ContratoOpcaoDTO(c.getId(), versao.numeroContrato(), versao.anoContrato(),
+                            versao.descricao(), c.getAtivo(), null, rotuloDaPosicao(c.getId(), posicao, limite));
+                })
+                .filter(Objects::nonNull)
+                .sorted(Comparator.comparing(ContratoOpcaoDTO::identificacaoTemporal, String.CASE_INSENSITIVE_ORDER)
+                        .thenComparing(ContratoOpcaoDTO::id))
                 .toList();
+    }
+
+    private ContratoOpcaoDTO opcaoDoRecorte(Contrato contrato, List<FaixaResponsabilidade> faixas) {
+        Long id = contrato.getId();
+        String rotulo = rotuloDasFaixas(faixas);
+        if (rotulo == null) rotulo = rotuloComprovado(id, null);
+        var versao = faixas.getFirst().versaoContratual();
+        boolean identidadeUnica = versao != null && rotulo.equals(faixas.getFirst().identidadeDocumento());
+        String descricao = versao != null && faixas.stream().allMatch(faixa -> faixa.versaoContratual() != null
+                && Objects.equals(faixa.versaoContratual().descricao(), versao.descricao())) ? versao.descricao() : null;
+        return new ContratoOpcaoDTO(id, identidadeUnica ? versao.numeroContrato() : null,
+                identidadeUnica ? versao.anoContrato() : null, descricao, contrato.getAtivo(), null, rotulo);
     }
 
     private static Long intersecao(Long autorizado, Long publicado) {
@@ -916,7 +1210,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
                             || contrato.getPublicadoEm() != null && posicao.estadoNegocial() != EstadoNegocialContrato.PUBLICADO)
                         continue;
                     resultado.add(new FaixaResponsabilidade(contrato.getId(), null, null,
-                            data, datas.get(i + 1).minusDays(1), contrato.getNumeroContrato()));
+                            data, datas.get(i + 1).minusDays(1), contrato.getNumeroContrato(), null, null));
                     continue;
                 }
                 if (posicao.estadoNegocial() != EstadoNegocialContrato.PUBLICADO
@@ -935,8 +1229,10 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
                 });
                 if (escopo.gestaoLocalId() != null && !Objects.equals(escopo.gestaoLocalId(), gestao)) continue;
                 if (escopo.superintendenciaId() != null && !Objects.equals(escopo.superintendenciaId(), se)) continue;
+                var versao = posicao.versaoContratual();
                 resultado.add(new FaixaResponsabilidade(contrato.getId(), gestao, se,
-                        data, datas.get(i + 1).minusDays(1), posicao.versaoContratual().numeroContrato()));
+                        data, datas.get(i + 1).minusDays(1), versao.numeroContrato(),
+                        rotuloComprovado(contrato.getId(), versao), versao));
             }
         }
         return List.copyOf(resultado);
@@ -964,7 +1260,8 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
     private RelatorioFrequenciaConsolidadoDTO.Dia criarDia(HistoricoVinculoContrato alocacao,
                                                             LocalDate data,
                                                             Frequencia frequencia,
-                                                            List<CalendarioEvento> eventos) {
+                                                            List<CalendarioEvento> eventos,
+                                                            boolean folgaAprovada) {
         boolean feriadoCalendario = eventos.stream().anyMatch(evento ->
                 eventoDoTipoAplica(evento, ConstantesDominio.EVENTO_FERIADO, alocacao, frequencia));
         boolean descansoCalendario = eventos.stream().anyMatch(evento ->
@@ -975,23 +1272,26 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
                         + intervalo(frequencia.getJornadaSnapshotEntrada2(), frequencia.getJornadaSnapshotSaida2())) : 0
                 : minutosPrevistos(alocacao, data.getDayOfWeek());
         int previstos = (feriadoCalendario || descansoCalendario) ? 0 : previstosTurno;
-        boolean diaTrabalho = previstos > 0;
+        boolean dispensado = folgaAprovada && previstos > 0;
+        boolean diaTrabalho = previstos > 0 && !dispensado;
+        int minutosOperacionaisPrevistos = dispensado ? 0 : previstos;
+        Boolean provaFolga = dispensado ? Boolean.TRUE : null;
         if (frequencia == null) {
-            String status = feriadoCalendario
-                    ? ConstantesDominio.EVENTO_FERIADO
-                    : (descansoCalendario || previstosTurno == 0 ? "DESCANSO" : "SEM_LANCAMENTO");
-            return new RelatorioFrequenciaConsolidadoDTO.Dia(data, diaTrabalho, previstos, false,
+            String status = feriadoCalendario ? ConstantesDominio.EVENTO_FERIADO
+                    : previstos == 0 ? ConstantesDominio.FREQ_DESCANSO
+                    : dispensado ? ConstantesDominio.EXCECAO_FOLGA_REMUNERADA : "SEM_LANCAMENTO";
+            return new RelatorioFrequenciaConsolidadoDTO.Dia(data, diaTrabalho, minutosOperacionaisPrevistos, false,
                     status, null, null, null, null,
-                    0, 0, 0, 0, 0, null, false);
+                    0, 0, 0, 0, 0, null, false, provaFolga);
         }
         MemoriaCalculoDia memoria = apurarMemoriaDoDia(alocacao, data, frequencia);
-        return new RelatorioFrequenciaConsolidadoDTO.Dia(data, diaTrabalho, previstos, true,
+        return new RelatorioFrequenciaConsolidadoDTO.Dia(data, diaTrabalho, minutosOperacionaisPrevistos, true,
                 statusParaRelatorio(frequencia.getStatus(), feriadoCalendario),
                 frequencia.getEntrada1(), frequencia.getSaida1(),
                 frequencia.getEntrada2(), frequencia.getSaida2(), memoria.minutosFisicos(),
                 memoria.minutosNoturnosReais(), memoria.minutosNoturnosReduzidos(),
                 memoria.minutosAdicionais(), memoria.minutosPagaveis(), memoria.calculoVersao(),
-                Boolean.TRUE.equals(frequencia.getOcorrenciaOverrideAtivo()));
+                Boolean.TRUE.equals(frequencia.getOcorrenciaOverrideAtivo()), provaFolga);
     }
 
     private String statusParaRelatorio(String status, boolean feriadoCalendario) {
@@ -1258,10 +1558,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         return Integer.parseInt(partes[0]) * 60 + Integer.parseInt(partes[1]);
     }
     private void validarPeriodo(LocalDate inicio, LocalDate fim) {
-        if (inicio == null || fim == null || inicio.isAfter(fim))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Período inválido.");
-        if (ChronoUnit.DAYS.between(inicio, fim) + 1 > LIMITE_DIAS)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "O relatório aceita no máximo 366 dias.");
+        PeriodoFrequenciaDTO.validarIntervalo(inicio, fim);
     }
     private AvisoRevisaoRelatorioDTO aviso(LocalDate inicio, LocalDate fim,
                                            Collection<Long> contratoIds,
@@ -1307,8 +1604,8 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         if (alocacao instanceof FotografiaCanonica canonica) {
             IdentidadeHistoricaResolvidaDTO fonte = canonica.nomesDoPeriodo.get(data);
             // Prova tardia válida altera só a visão vigente; a foto original do fato não é escrita.
-            if (fonte != null && fonte.comprovado()) return fonte.nome();
-            return fotografiaComprovada(null, frequencia == null ? null : frequencia.getEmpregadoSnapshotNome());
+            return IdentidadeHistoricaServico.nomeDoDia(fonte,
+                    frequencia == null ? null : frequencia.getEmpregadoSnapshotNome());
         }
         return fotografiaComprovada(alocacao.getEmpregadoSnapshotNome(),
                 frequencia == null ? null : frequencia.getEmpregadoSnapshotNome());
@@ -1336,10 +1633,12 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         private final HistoricoVinculoContrato alocacao;
         private final NivelExposicaoDadosPessoais nivel;
         private final NomeDoPeriodo nomeDoPeriodo = new NomeDoPeriodo();
+        private final IdentificacaoContratualDocumento identidade = new IdentificacaoContratualDocumento();
         private String lotacaoFotografada;
         private String jornadaFotografada;
         private String cargoFotografado;
         private final Map<String, RelatorioFrequenciaConsolidadoDTO.Dia> dias = new LinkedHashMap<>();
+        private final Set<String> vinculosDocumento = new LinkedHashSet<>();
         private final AcumuladorTotais totais = new AcumuladorTotais();
         private LinhaAcumulada(HistoricoVinculoContrato alocacao, NivelExposicaoDadosPessoais nivel) {
             this.alocacao = alocacao; this.nivel = nivel;
@@ -1347,8 +1646,18 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
             this.jornadaFotografada = fotografiaComprovada(alocacao.getJornadaSnapshotDescricao(), null);
             this.cargoFotografado = fotografiaComprovada(alocacao.getCargoSnapshotNome(), null);
         }
-        private void adicionar(LocalDate data, RelatorioFrequenciaConsolidadoDTO.Dia dia, Frequencia frequencia) {
+        private void adicionar(HistoricoVinculoContrato alocacaoDoDia, LocalDate data,
+                               RelatorioFrequenciaConsolidadoDTO.Dia dia, Frequencia frequencia, String rotuloContrato) {
+            identidade.adicionar(rotuloContrato, data, data);
             nomeDoPeriodo.adicionar(nomeComprovado(alocacao, data, frequencia));
+            if (nivel != NivelExposicaoDadosPessoais.INSTITUCIONAL_SEM_DADOS_PESSOAIS
+                    && nivel != NivelExposicaoDadosPessoais.OPERACIONAL_MINIMIZADO) {
+                if (alocacaoDoDia instanceof FotografiaCanonica canonica) {
+                    vinculosDocumento.add("#" + canonica.vinculoId);
+                } else if (alocacaoDoDia.getId() != null) {
+                    vinculosDocumento.add("Hist. #" + alocacaoDoDia.getId());
+                }
+            }
             if (frequencia != null) {
                 lotacaoFotografada = fotografiaComprovada(lotacaoFotografada, frequencia.getLotacaoSnapshotNome());
                 jornadaFotografada = fotografiaComprovada(jornadaFotografada, frequencia.getJornadaSnapshotDescricao());
@@ -1363,7 +1672,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
                     minimizador.nome(nomeDoPeriodo.valor(), nivel), c.getId(),
                     texto(alocacao.getContratoSnapshotNumero(), c.getNumeroContrato()), idLotacao(alocacao),
                     lotacaoFotografada, idJornada(alocacao), jornadaFotografada, idCargo(alocacao), cargoFotografado,
-                    Map.copyOf(dias), totais.paraDTO());
+                    Map.copyOf(dias), totais.paraDTO(), List.copyOf(vinculosDocumento), identidade.texto());
         }
     }
 
@@ -1372,6 +1681,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         private final HistoricoVinculoContrato alocacao;
         private final NivelExposicaoDadosPessoais nivel;
         private final NomeDoPeriodo nomeDoPeriodo = new NomeDoPeriodo();
+        private final IdentificacaoContratualDocumento identidade = new IdentificacaoContratualDocumento();
         private String lotacaoFotografada;
         private String jornadaFotografada;
         private String cargoFotografado;
@@ -1392,14 +1702,16 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
             this.cargoFotografado = fotografiaComprovada(alocacao.getCargoSnapshotNome(), null);
         }
 
-        private void adicionar(LocalDate data, RelatorioFrequenciaConsolidadoDTO.Dia dia, Frequencia frequencia) {
+        private void adicionar(LocalDate data, RelatorioFrequenciaConsolidadoDTO.Dia dia, Frequencia frequencia,
+                               String rotuloContrato) {
+            identidade.adicionar(rotuloContrato, data, data);
             nomeDoPeriodo.adicionar(nomeComprovado(alocacao, data, frequencia));
             if (frequencia != null) {
                 lotacaoFotografada = fotografiaComprovada(lotacaoFotografada, frequencia.getLotacaoSnapshotNome());
                 jornadaFotografada = fotografiaComprovada(jornadaFotografada, frequencia.getJornadaSnapshotDescricao());
                 cargoFotografado = fotografiaComprovada(cargoFotografado, frequencia.getCargoSnapshotNome());
             }
-            if (dia == null) return;
+            if (dia == null || Boolean.TRUE.equals(dia.folgaRemuneradaAprovada())) return;
             String status = normalizar(dia.status());
             if (ConstantesDominio.FREQ_FALTA.equals(status)) faltas++;
             if (ConstantesDominio.FREQ_ATESTADO.equals(status)) atestados++;
@@ -1418,14 +1730,14 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         private RelatorioAbsenteismoDTO paraDTO() {
             Empregado empregado = alocacao.getEmpregado();
             int ausencias = faltas + atestados;
-            double taxa = diasTrabalhaveis > 0 ? ausencias * 100.0 / diasTrabalhaveis : 0.0;
+            Double taxa = RelatorioAbsenteismoResumoDTO.calcularTaxaGeral(faltas, atestados, diasTrabalhaveis);
             double disrupcao = (double) episodios * episodios * ausencias;
             return new RelatorioAbsenteismoDTO(
                     empregado.getId(),
                     minimizador.nome(nomeDoPeriodo.valor(), nivel),
                     cargoFotografado, lotacaoFotografada, jornadaFotografada,
                     faltas, atestados, dsrPerdido, episodios,
-                    Math.round(taxa * 100.0) / 100.0, disrupcao, diasTrabalhaveis, minutosPrevistos, diasComLancamento);
+                    taxa, disrupcao, diasTrabalhaveis, minutosPrevistos, diasComLancamento, identidade.texto());
         }
     }
 
@@ -1454,6 +1766,7 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
             dsrPerdido += item.dsrPerdido();
             diasTrabalhaveis += item.diasTrabalhaveis();
             diasComLancamento += item.diasComLancamento();
+            if (item.taxaIndividual() == null) return;
             if (item.disrupcao() >= limiteDisrupcao) alertasDisrupcao++;
             if (maioresTaxas.size() < 10) {
                 maioresTaxas.offer(item);
@@ -1465,15 +1778,14 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
         }
 
         private RelatorioAbsenteismoResumoDTO paraDTO() {
-            double taxa = diasTrabalhaveis > 0
-                    ? (faltas + atestados) * 100.0 / diasTrabalhaveis : 0.0;
             List<RelatorioAbsenteismoDTO> top = new ArrayList<>(maioresTaxas);
             top.sort(Comparator.comparingDouble(RelatorioAbsenteismoDTO::taxaIndividual).reversed()
                     .thenComparing(RelatorioAbsenteismoDTO::nome,
                             Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)));
             return new RelatorioAbsenteismoResumoDTO(
                     faltas, atestados, dsrPerdido, totalColaboradores, diasTrabalhaveis,
-                    alertasDisrupcao, Math.round(taxa * 100.0) / 100.0, List.copyOf(top));
+                    alertasDisrupcao, RelatorioAbsenteismoResumoDTO.calcularTaxaGeral(faltas, atestados, diasTrabalhaveis),
+                    List.copyOf(top));
         }
     }
 
@@ -1488,7 +1800,8 @@ public class RelatorioFrequenciaConsolidadoServico implements com.example.siggtr
             else if ("FALTA".equalsIgnoreCase(d.status())) faltas++;
             else if ("ATESTADO".equalsIgnoreCase(d.status())) atestados++;
             else if ("DESCANSO".equalsIgnoreCase(d.status()) || "FOLGA".equalsIgnoreCase(d.status())
-                    || ConstantesDominio.EVENTO_FERIADO.equalsIgnoreCase(d.status())) descansos++;
+                    || ConstantesDominio.EVENTO_FERIADO.equalsIgnoreCase(d.status())
+                    || ConstantesDominio.EXCECAO_FOLGA_REMUNERADA.equalsIgnoreCase(d.status())) descansos++;
             else if ("SEM_LANCAMENTO".equalsIgnoreCase(d.status())) semLancamento++;
             previstos += d.minutosPrevistos(); fisicos += d.minutosFisicos();
             noturnosReais += d.minutosNoturnosReais(); noturnosReduzidos += d.minutosNoturnosReduzidos();

@@ -49,11 +49,13 @@ class CacheDocumentalSegurancaRegressaoTest {
         assertEquals(2, consultasAuditadas.get());
     }
 
-    @Test
-    void downloadDocumentalSegueSemBufferDoArquivoInteiroNaHeap() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"/api/contratos/1/documentos/2/arquivo",
+            "/api/relatorios/administrativos/emissoes/1/arquivo"})
+    void downloadDocumentalSegueSemBufferDoArquivoInteiroNaHeap(String rota) throws Exception {
         autenticar();
         MockHttpServletResponse response = new MockHttpServletResponse();
-        filtro.doFilter(new MockHttpServletRequest("GET", "/api/contratos/1/documentos/2/arquivo"),
+        filtro.doFilter(new MockHttpServletRequest("GET", rota),
                 response, (req, res) -> {
                     assertFalse(res instanceof ContentCachingResponseWrapper,
                             "Download deve ser transmitido sem materialização integral pelo cache HTTP.");

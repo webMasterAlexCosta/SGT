@@ -135,8 +135,9 @@ const corOcupacao = (valor: (number | null)) => {
   return CORES.verde;
 };
 
-const corAbsenteismo = (valor: (number)) => {
-  const n = Number(valor || 0);
+const corAbsenteismo = (valor: number | null) => {
+  if (valor == null) return CORES.cinza;
+  const n = valor;
   if (n <= 2) return CORES.verde;
   if (n <= 5) return CORES.azul;
   if (n <= 8) return CORES.amarelo;
@@ -822,7 +823,7 @@ export const AuditoriaRecente = ({ atividades = [], podeAbrirLogs, aoNavegar }: 
   </Cartao>
 );
 
-const IndicadorVariacao = ({ valor, melhorQuandoCai = false, sufixo = "" }: { valor?: number; melhorQuandoCai?: boolean; sufixo?: string }) => {
+const IndicadorVariacao = ({ valor, melhorQuandoCai = false, sufixo = "" }: { valor?: number | null; melhorQuandoCai?: boolean; sufixo?: string }) => {
   if (valor == null) {
     return <span className={estilos.deltaNeutro}><Minus size={15} aria-hidden="true" />Sem base comparável</span>;
   }

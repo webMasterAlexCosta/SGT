@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { AlertTriangle, Download, FileText } from 'lucide-react';
 import type { VisaoGerencial } from '../../../../contracts/painel-visoes';
 import type { ParametrosAnalitico } from '../../../../contracts/painel-analitico';
@@ -8,6 +8,7 @@ import { IndicadoresGerenciais } from './IndicadoresGerenciais';
 import { ComplementosGerenciais } from './ComplementosGerenciais';
 import { ContratosGerenciais } from './ContratosGerenciais';
 import { exportarVisao } from './exportacao';
+import { escopoExportacaoUnidades } from '../PainelDesempenho/exportacao';
 import { Evolucao, Heatmap, type DetalheDesempenho } from '../PainelDesempenho/GraficosDesempenho';
 import { MetasProgresso, FunilCobertura, AlertasOperacionais, DiagnosticoRecorte } from '../PainelDesempenho/BlocosDesempenho';
 import { RegistrosOrigem } from '../PainelDesempenho/RegistrosOrigem';
@@ -27,6 +28,7 @@ const TITULOS = {
 interface Props { visao: VisaoGerencial; referenciaInicial: string; perfil: Record<string, boolean>; aoNavegar: (rota: string) => void; }
 export default function PainelGerencial({ visao, referenciaInicial, perfil, aoNavegar }: Props) {
   const consulta = useVisoes(referenciaInicial);
+  const idEscopoExportacao = useId();
   const { filtros, dados: resposta, opcoes, erro, carregando, recarregar } = consulta;
   const [aberto, setAberto] = useState<{ visao: VisaoGerencial; detalhe: DetalheDesempenho } | null>(null);
   const [erroExportacao, setErroExportacao] = useState<string | null>(null);
@@ -46,8 +48,9 @@ export default function PainelGerencial({ visao, referenciaInicial, perfil, aoNa
   const resumo = visao === 'resumo' || visao === 'tudo';
   return <div className={base.desempenho}>
     <header className={base.titulo}><div><h1>{TITULOS[visao][0]}</h1><p>{TITULOS[visao][1]}</p></div>
-      <div className={base.exportacoes}><button type="button" disabled={!resposta} onClick={() => void exportar('xlsx')}><Download size={16} aria-hidden="true" />Exportar XLSX</button><button type="button" disabled={!resposta} onClick={() => void exportar('pdf')}><FileText size={16} aria-hidden="true" />PDF</button></div>
+      <div className={base.exportacoes}><button type="button" aria-describedby={dados ? idEscopoExportacao : undefined} disabled={!resposta} onClick={() => void exportar('xlsx')}><Download size={16} aria-hidden="true" />Exportar XLSX</button><button type="button" aria-describedby={dados ? idEscopoExportacao : undefined} disabled={!resposta} onClick={() => void exportar('pdf')}><FileText size={16} aria-hidden="true" />PDF</button></div>
     </header>
+    {dados && <p className={base.nota} id={idEscopoExportacao}>{escopoExportacaoUnidades(dados)}</p>}
     <FiltrosGerenciais filtros={filtros} opcoes={opcoes} alterar={alterar} recarregar={() => { fechar(); recarregar(); }} limpar={() => { fechar(); consulta.limpar(); }} />
     {erro && <div role="alert" className={base.erro}><AlertTriangle size={19} aria-hidden="true" /><span>{erro}</span><button type="button" onClick={recarregar}>Tentar novamente</button></div>}
     {erroExportacao && <p role="alert" className={base.erro}>{erroExportacao}</p>}

@@ -4,7 +4,7 @@ import type { FaixaAnalitico, GranularidadePainel, TotaisAnalitico } from '../..
 import { ModalPainel } from '../ModalPainel';
 import { Evolucao, Heatmap, type AbrirDetalhe, type DetalheDesempenho } from './GraficosDesempenho';
 import { hojeCivil, useDesempenho } from './useDesempenho';
-import { dataCivil, intervalo, nomesMetricas, numero, percentual } from './formatos';
+import { incluiDiaEmAndamento, intervalo, nomesMetricas, numero } from './formatos';
 import { exportarPdf, exportarXlsx } from './exportacao';
 import estilos from './index.module.css';
 import { IndicadoresPeriodo, MetasProgresso, FunilCobertura, AlertasOperacionais, DiagnosticoRecorte } from './BlocosDesempenho';
@@ -49,7 +49,7 @@ export default function PainelDesempenho({ referenciaInicial, aoNavegar }: { ref
     {erroExportacao && <p role="alert" className={estilos.erro}>{erroExportacao}</p>}
     <div role="status" aria-live="polite" className={estilos.statusConsulta}>{carregando && <p className={estilos.carregando}>Consultando indicadores reais no servidor…</p>}</div>
     {dados && faixa && <>
-      <div className={estilos.intervaloAplicado}><div><strong>{periodos.find(p => p.id === dados.intervalo.granularidade)?.nome} · {intervalo(dados.intervalo.inicio, dados.intervalo.fim)}</strong><span>{dados.intervalo.parcial ? 'Período parcial' : 'Período completo'}</span>{dados.comparativo && <small>Anterior equivalente: {intervalo(dados.intervalo.anteriorInicio,dados.intervalo.anteriorFim)}</small>}</div><div className={estilos.contextoConsulta}><small>{dados.escopo.nome}</small><small>Atualizado em <time dateTime={dados.geradoEm}>{new Date(dados.geradoEm).toLocaleString('pt-BR')}</time></small></div></div>
+      <div className={estilos.intervaloAplicado}><div><strong>{periodos.find(p => p.id === dados.intervalo.granularidade)?.nome} · {intervalo(dados.intervalo.inicio, dados.intervalo.fim)}</strong><span>{incluiDiaEmAndamento(dados.intervalo.fim, dados.geradoEm) ? 'Acompanhamento provisório do dia' : dados.intervalo.parcial ? 'Período parcial' : 'Período completo'}</span>{dados.comparativo && <small>Anterior equivalente: {intervalo(dados.intervalo.anteriorInicio,dados.intervalo.anteriorFim)}</small>}</div><div className={estilos.contextoConsulta}><small>{dados.escopo.nome}</small><small>Atualizado em <time dateTime={dados.geradoEm}>{new Date(dados.geradoEm).toLocaleString('pt-BR')}</time></small></div></div>
       <IndicadoresPeriodo dados={dados} abrir={abrir} />
       <div className={estilos.faixaAnalise}><Evolucao dados={dados} abrir={abrir} /><MetasProgresso dados={dados} abrir={abrir} /></div>
       <div className={estilos.faixaCobertura}><Heatmap dados={dados} abrir={abrir} /><FunilCobertura dados={dados} abrir={abrir} /></div>

@@ -1,3 +1,4 @@
+import { celulaTaxaPercentual, textoPercentual } from "../../percentuais";
 import type * as DTO from '../../../../contracts/java';
 import type { StaffingReportContext } from '../../../../contracts/painel';
 import type { SpreadsheetValue, SpreadsheetStyle } from '../../../../core/export/xlsx';
@@ -22,7 +23,7 @@ const estiloPercentual = { numberFormat: "0.00%", border: true };
 
 const celula = (value: SpreadsheetValue, style: SpreadsheetStyle = estiloTexto) => celulaXlsx(value, style);
 const inteiro = (value: number | null | undefined) => celulaXlsx(Number(value || 0), estiloInteiro);
-const pct = (value: number | null | undefined) => celulaXlsx(Number(value || 0) / 100, estiloPercentual);
+const pct = (value: number | null | undefined) => celulaTaxaPercentual(value, estiloTexto, estiloPercentual);
 const lista = <T,>(value: T[] | null | undefined): T[] => Array.isArray(value) ? value : [];
 
 const chaveComparacaoCalendario = (data: string | null | undefined, periodo: string | null | undefined) => {
@@ -222,7 +223,7 @@ const tabelaContratosPdf = (autoTable: typeof import("jspdf-autotable").default,
       Number(item.presentes || 0),
       Number(item.ausentes || 0),
       Number(item.deficitContratual || 0),
-      `${Number(item.percentualAtendimento || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`,
+      textoPercentual(item.percentualAtendimento),
     ]),
     theme: "grid",
     styles: { fontSize: 6.8, cellPadding: 3.1, overflow: "linebreak" },
@@ -254,7 +255,7 @@ const tabelaDimensaoPdf = (autoTable: typeof import("jspdf-autotable").default, 
       Number(item.pendentesLancamento || 0),
       Number(item.presentes || 0),
       Number(item.ausentes || 0),
-      `${Number(item.percentualCobertura || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`,
+      textoPercentual(item.percentualCobertura),
     ]),
     theme: "grid",
     styles: { fontSize: 7, cellPadding: 3.2, overflow: "linebreak" },
@@ -295,13 +296,13 @@ export const exportarIndicadorEfetivoPdf = async (dados: (import("../../../../co
       margin: { left: margem, right: margem, bottom: 34 },
       head: [["Indicador", "Atual", "Ano anterior", "Leitura"]],
       body: [
-        ["Cobertura dos alocados", `${Number(resumo.percentualCobertura || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`, anterior ? `${Number(anterior.percentualCobertura || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%` : "—", "Percentual devolvido pelo Java"],
-        ["Atendimento contratual", `${Number(resumo.percentualAtendimento || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`, anterior ? `${Number(anterior.percentualAtendimento || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%` : "—", "Presentes ÷ efetivo previsto"],
+        ["Cobertura dos alocados", textoPercentual(resumo.percentualCobertura), anterior ? textoPercentual(anterior.percentualCobertura) : "—", "Percentual devolvido pelo Java"],
+        ["Atendimento contratual", textoPercentual(resumo.percentualAtendimento), anterior ? textoPercentual(anterior.percentualAtendimento) : "—", "Presentes ÷ efetivo previsto"],
         ["Efetivo previsto", Number(resumo.efetivoPrevisto || 0), anterior ? Number(anterior.efetivoPrevisto || 0) : "—", "Dimensionamento dos contratos vigentes"],
         ["Efetivo alocado", Number(resumo.efetivoAlocado || 0), anterior ? Number(anterior.efetivoAlocado || 0) : "—", "Vínculos vigentes na data"],
         ["Lançamentos", Number(resumo.registrosLancados || 0), anterior ? Number(anterior.registrosLancados || 0) : "—", "Registros de frequência persistidos"],
         ["Pendentes", Number(resumo.pendentesLancamento || 0), anterior ? Number(anterior.pendentesLancamento || 0) : "—", "Alocados sem lançamento"],
-        ["Completude dos alocados", `${Number(resumo.percentualCobertura || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`, anterior ? `${Number(anterior.percentualCobertura || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%` : "—", "Lançamentos ÷ alocados; sinaliza omissão operacional"],
+        ["Completude dos alocados", textoPercentual(resumo.percentualCobertura), anterior ? textoPercentual(anterior.percentualCobertura) : "—", "Lançamentos ÷ alocados; sinaliza omissão operacional"],
         ["Presentes", Number(resumo.presentes || 0), anterior ? Number(anterior.presentes || 0) : "—", "Presença, parcial, atraso e TR"],
         ["Ausentes", Number(resumo.ausentes || 0), anterior ? Number(anterior.ausentes || 0) : "—", "Falta, atestado e suspensão"],
         ["Déficit contratual", Number(resumo.deficitContratual || 0), anterior ? Number(anterior.deficitContratual || 0) : "—", "Previsto − alocados"],
@@ -328,8 +329,8 @@ export const exportarIndicadorEfetivoPdf = async (dados: (import("../../../../co
         Number(item.pendentesLancamento || 0),
         Number(item.presentes || 0),
         Number(item.ausentes || 0),
-        `${Number(item.percentualCobertura || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`,
-        `${Number(item.percentualAtendimento || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`,
+        textoPercentual(item.percentualCobertura),
+        textoPercentual(item.percentualAtendimento),
       ]),
       theme: "grid",
       styles: { fontSize: 6.7, cellPadding: 2.8 },
@@ -363,7 +364,7 @@ export const exportarIndicadorEfetivoPdf = async (dados: (import("../../../../co
           Number(item.pendentesLancamento || 0),
           Number(item.presentes || 0),
           Number(item.ausentes || 0),
-          `${Number(item.percentualCobertura || 0).toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`,
+          textoPercentual(item.percentualCobertura),
         ]),
         theme: "grid",
         styles: { fontSize: 6.1, cellPadding: 2.7, overflow: "linebreak" },

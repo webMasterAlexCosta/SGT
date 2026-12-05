@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { fixtureVisoes } from './fixtures/painel-visoes';
 import { Painel } from '../src/modules/painel/pages/index.tsx';
+import { linhasVisao } from '../src/modules/painel/components/PainelGerencial/exportacao';
 
 vi.mock('../src/modules/painel/pages/index.ts', () => ({ usePainel: () => ({
   dados: { referencia: '2026-11-11', geradoEm: '2026-11-12T08:00:00Z', periodo: { inicio: '2026-11-11', fim: '2026-11-11', dias: 1 }, escopo: { nome: 'Laboratório' } },
@@ -27,6 +28,28 @@ describe('visões vigentes do painel', () => {
     expect(await screen.findByRole('heading', { name: 'Resumo gerencial', exact: true })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Diário', exact: true })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByText(/governança/i)).toBeNull();
+  });
+
+  it('em Tudo preserva totais do recorte e identifica cada página de 23 unidades', () => {
+    const dados = fixtureVisoes('MENSAL');
+    const analitico = dados.analitico;
+    const totais = { ...analitico.resumoPeriodo, registros: 21, presencas: 14, ausencias: 7 };
+    const unidades = Array.from({ length: 23 }, (_, indice) => ({
+      ...analitico.unidades[0], id: indice + 1, nome: `Unidade sintética ${indice + 1}`, totais,
+    }));
+    for (const [pagina, detalhe] of [unidades.slice(0, 20), unidades.slice(20)].entries()) {
+      const linhas = linhasVisao({ ...dados, analitico: {
+        ...analitico, paginaUnidades: pagina, tamanhoPagina: 20, totalUnidades: 23,
+        unidades: detalhe, resumoPeriodo: totais,
+      } }, 'tudo');
+      expect(linhas.find(linha => linha[0] === 'Abrangência dos dados')?.[1])
+        .toContain(`página ${pagina + 1} de 2 (${detalhe.length} de 23 unidades)`);
+      expect(linhas.find(linha => linha[0] === 'Registros')?.[1]).toBe(21);
+      expect(linhas.find(linha => linha[0] === 'Presenças')?.[1]).toBe(14);
+      expect(linhas.find(linha => linha[0] === 'Ausências')?.[1]).toBe(7);
+      expect(linhas.filter(linha => String(linha[0]).startsWith('Unidade sintética ')).map(linha => linha[0]))
+        .toEqual(detalhe.map(unidade => unidade.nome));
+    }
   });
 
   it('mantém integridade, comparações e auditoria em suas visões operacionais', async () => {

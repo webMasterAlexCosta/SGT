@@ -28,9 +28,9 @@ class RelatorioComparacaoEscopoHttpIT extends AuditoriaHttpSuporte {
     @Autowired PendenciaAdministrativaServico pendencias;
 
     @ParameterizedTest
-    @CsvSource({"FREQUENCIA_CONSOLIDADA,NACIONAL", "FREQUENCIA_CONSOLIDADA,PRESIDENTE",
-            "ABSENTEISMO,NACIONAL", "ABSENTEISMO,PRESIDENTE"})
-    void leitorNacionalNaoAmpliaEmissaoLocalSemFiltroDeContratos(String tipo, String perfil) throws Exception {
+    @CsvSource({"FREQUENCIA_CONSOLIDADA,NACIONAL", "FREQUENCIA_CONSOLIDADA,ESTADUAL",
+            "ABSENTEISMO,NACIONAL", "ABSENTEISMO,ESTADUAL"})
+    void gestorAutorizadoNaoAmpliaEmissaoLocalSemFiltroDeContratos(String tipo, String perfil) throws Exception {
         Cenario c = criarCenario();
         registrar(c, false, "FALTA");
         registrar(c, true, "FALTA");
@@ -40,12 +40,14 @@ class RelatorioComparacaoEscopoHttpIT extends AuditoriaHttpSuporte {
         assertEquals(1, linhas(original.path("conteudo")).size(), "A emissão cobre somente a Gestão A.");
         em.flush(); em.clear();
         byte[] bytes = em.find(EmissaoRelatorioAdministrativo.class, id).getConteudoSnapshotGzip().clone();
-        UsuarioAplicacao leitor = perfil.equals("PRESIDENTE") ? c.presidente : c.nacional;
+        UsuarioAplicacao leitor = perfil.equals("ESTADUAL") ? c.estadualA : c.nacional;
+        executar(c.presidente, get("/api/relatorios/administrativos/emissoes/{id}/comparacao-vigente", id),
+                403, "A comparação nominal pertence aos gestores autorizados.");
 
         JsonNode semMudanca = comparar(leitor, id);
         assertAll(
                 () -> assertEquals(1, linhas(semMudanca.path("conteudoVigente")).size(),
-                        "O leitor nacional deve reconstruir o escopo local gravado, sem acrescentar a Gestão B."),
+                        "O gestor autorizado reconstrói o escopo local gravado."),
                 () -> assertFalse(semMudanca.path("alterado").asBoolean(),
                         "Mudar o perfil leitor não representa alteração da fonte publicada."),
                 () -> assertEquals(c.empregadoA.getId().longValue(), linhas(semMudanca.path("conteudoVigente"))
@@ -70,7 +72,7 @@ class RelatorioComparacaoEscopoHttpIT extends AuditoriaHttpSuporte {
 
     @ParameterizedTest
     @ValueSource(strings = {"FREQUENCIA_CONSOLIDADA", "ABSENTEISMO"})
-    void presidenciaRecebeAvisoDeRevisaoComContagemRealDoRecorte(String tipo) throws Exception {
+    void gestoresRecebemAvisoDoRecorteEPresidenciaConsultaOAgregado(String tipo) throws Exception {
         Cenario c = criarCenario();
         long pendencia = marcarRevisao(c, false);
         marcarRevisao(c, true);
@@ -79,37 +81,42 @@ class RelatorioComparacaoEscopoHttpIT extends AuditoriaHttpSuporte {
         Map<String, Object> filtro = filtro(tipo);
         filtro.put("contratoIds", List.of(c.contratoA.getId()));
         JsonNode local = previa(c.localA, filtro);
-        JsonNode presidente = previa(c.presidente, filtro);
+        JsonNode nacional = previa(c.nacional, filtro);
+        executar(c.presidente, post("/api/relatorios/administrativos/previa")
+                .contentType(APPLICATION_JSON).content(json(filtro)), 403,
+                "A prévia nominal pertence aos gestores autorizados.");
+        JsonNode executivo = dados(executar(c.presidente, get("/api/painel-executivo")
+                        .param("competencia", "2026-06").param("dataCorte", DATA.toString()),
+                200, "Presidência consulta o agregado da competência."));
+        assertTrue(executivo.path("total").path("diasPrevistos").asLong() > 0, executivo.toString());
+        assertFalse(executivo.toString().contains("empregadoId"));
+        assertFalse(executivo.toString().contains(c.pessoaA.getNome()));
         assertTrue(local.path("metadados").path("sujeitoARevisao").asBoolean());
         assertEquals(1, local.path("metadados").path("quantidadePendencias").asLong());
-        assertAll(
-                () -> assertTrue(presidente.path("metadados").path("sujeitoARevisao").asBoolean(),
-                        "A Presidência não pode receber um relatório definitivo com retificação pendente."),
-                () -> assertEquals(1, presidente.path("metadados").path("quantidadePendencias").asLong(),
-                        "O filtro de contrato exclui a pendência de B, mas inclui a pendência real de A."),
-                () -> assertFalse(presidente.path("conteudo").toString().contains(c.pessoaA.getNome()),
-                        "O aviso não concede exposição nominal à Presidência."));
-        assertTrue(presidente.path("metadados").path("aviso").asText().contains("SUJEITO A REVISÃO"));
+        assertTrue(nacional.path("metadados").path("sujeitoARevisao").asBoolean());
+        assertEquals(1, nacional.path("metadados").path("quantidadePendencias").asLong(),
+                "O filtro inclui a pendência de A no dia consultado.");
+        assertTrue(nacional.path("metadados").path("aviso").asText().contains("SUJEITO A REVISÃO"));
         // O mesmo leitor pode ver as fontes excluídas: o resultado 1 não decorre
         // de falta de acesso a B ou da ausência dos dois dias fora do período.
         Map<String, Object> outroContrato = new LinkedHashMap<>(filtro);
         outroContrato.put("contratoIds", List.of(c.contratoB.getId()));
-        JsonNode controleB = previa(c.presidente, outroContrato);
+        JsonNode controleB = previa(c.nacional, outroContrato);
         assertTrue(controleB.path("metadados").path("sujeitoARevisao").asBoolean());
         assertEquals(1, controleB.path("metadados").path("quantidadePendencias").asLong());
         Map<String, Object> periodoAmpliado = new LinkedHashMap<>(filtro);
         periodoAmpliado.put("inicio", DATA.minusDays(1).toString());
         periodoAmpliado.put("fim", DATA.plusDays(1).toString());
-        JsonNode controlePeriodo = previa(c.presidente, periodoAmpliado);
+        JsonNode controlePeriodo = previa(c.nacional, periodoAmpliado);
         assertTrue(controlePeriodo.path("metadados").path("sujeitoARevisao").asBoolean());
         assertEquals(3, controlePeriodo.path("metadados").path("quantidadePendencias").asLong(),
                 "As duas pendências de A fora do dia estreito existem e ficam visíveis no período ampliado");
-        JsonNode recorteRelido = previa(c.presidente, filtro);
+        JsonNode recorteRelido = previa(c.nacional, filtro);
         assertEquals(1, recorteRelido.path("metadados").path("quantidadePendencias").asLong());
         Map<String, Object> periodoSemPendencias = new LinkedHashMap<>(filtro);
         periodoSemPendencias.put("inicio", DATA.plusDays(2).toString());
         periodoSemPendencias.put("fim", DATA.plusDays(2).toString());
-        JsonNode semPendencias = previa(c.presidente, periodoSemPendencias);
+        JsonNode semPendencias = previa(c.nacional, periodoSemPendencias);
         assertFalse(semPendencias.path("metadados").path("sujeitoARevisao").asBoolean());
         assertEquals(0, semPendencias.path("metadados").path("quantidadePendencias").asLong());
         executar(c.presidente, post("/api/pendencias/{id}/iniciar-tratamento", pendencia),

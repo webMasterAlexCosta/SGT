@@ -1,6 +1,7 @@
 package com.example.siggtrat.servico;
 
 import com.example.siggtrat.dto.PeriodoAbsenteismoDTO;
+import com.example.siggtrat.dto.PeriodoFrequenciaDTO;
 import com.example.siggtrat.constante.ConstantesDominio;
 import com.example.siggtrat.dto.RelatorioAbsenteismoDTO;
 import com.example.siggtrat.dto.RelatorioAbsenteismoPaginaDTO;
@@ -162,20 +163,15 @@ public class RelatorioConsultaServico implements com.example.siggtrat.diagnostic
      * contratos sob responsabilidade do usuário no período consultado.
      */
     public RelatorioFrequenciaConsolidadoDTO frequenciaConsolidada(
-            LocalDate inicio,
-            LocalDate fim,
-            List<Long> contratoIds,
-            Long lotacaoId,
-            Long jornadaId) {
-        return relatorioFrequenciaConsolidadoServico
-                .gerar(inicio, fim, contratoIds, lotacaoId, jornadaId);
+            PeriodoFrequenciaDTO periodo, List<Long> contratoIds, Long lotacaoId, Long jornadaId) {
+        return relatorioFrequenciaConsolidadoServico.gerarOficial(periodo, contratoIds, lotacaoId, jornadaId);
     }
 
     public RelatorioFrequenciaPaginaDTO frequenciaConsolidadaPaginada(
-            LocalDate inicio, LocalDate fim, List<Long> contratoIds,
+            PeriodoFrequenciaDTO periodo, List<Long> contratoIds,
             Long lotacaoId, Long jornadaId, Integer pagina, Integer tamanho) {
         return relatorioFrequenciaConsolidadoServico
-                .gerarPagina(inicio, fim, contratoIds, lotacaoId, jornadaId, pagina, tamanho);
+                .gerarPagina(periodo, contratoIds, lotacaoId, jornadaId, pagina, tamanho);
     }
 
     /**

@@ -759,7 +759,7 @@ export const TabelaFrequencia = memo(
             <span>
               {pendenciasSemIdentidadeCanonica.toLocaleString("pt-BR")} linha(s) desta página estão sem associação ao vínculo contratual na resposta da grade. {eGestorOperacional
                 ? "Ao salvar, o histórico autorizado será consultado para comprovar a associação do colaborador na data, lotação e turno. Ausência ou ambiguidade bloqueia a gravação."
-                : "A edição dessas linhas está indisponível para o perfil Operacional porque o contrato de consulta não fornece essa associação. Solicite a conferência ao Gestor Local."}
+                : "Para essas linhas, use Lançar por vínculo e busque pelo nome ou pela matrícula."}
             </span>
           </div>
         )}

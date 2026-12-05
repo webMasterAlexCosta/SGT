@@ -30,9 +30,8 @@ async function resolverVinculoAtivoParaFrequencia(linha: { vinculoContratualId?:
   const informado = linha.vinculoContratualId;
   if (idCanonicoValido(informado)) return Number(informado);
 
-  // A projeção da grade do Java congelado não expõe a associação Empregado →
-  // Pessoa/Vínculo. Busca por texto e posição de alocação não comprovam essa
-  // associação, mesmo com resultado único. O POST público exige o ID explícito.
+  // Linhas legadas podem chegar sem o ID canônico. Para elas, busca por texto
+  // não comprova a associação entre empregado e vínculo, mesmo com resultado único.
   if (!consultarAssociacaoPorEmpregado || !idCanonicoValido(linha.empregadoId)
     || !idCanonicoValido(linha.lotacaoId) || !idCanonicoValido(linha.turnoId)) {
     throw new Error("O servidor não informou a associação canônica desta linha ao vínculo contratual. A gravação está bloqueada até que essa associação seja disponibilizada por uma consulta autorizada.");

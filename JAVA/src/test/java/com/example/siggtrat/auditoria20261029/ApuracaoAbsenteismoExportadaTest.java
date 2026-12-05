@@ -32,7 +32,7 @@ class ApuracaoAbsenteismoExportadaTest {
     RelatorioExportacaoServico relatorios;
     @BeforeEach void preparar() {
         armazem = new ArmazenamentoTemporarioRelatorioServico(dir.toString(),3_600_000);
-        relatorios = new RelatorioExportacaoServico(dominio, null, armazem, null, null, pendencias);
+        relatorios = new RelatorioExportacaoServico(dominio, null, armazem, pendencias);
     }
     @AfterEach void limpar() { SecurityContextHolder.clearContext(); }
 
@@ -46,7 +46,7 @@ class ApuracaoAbsenteismoExportadaTest {
         when(dominio.processarAbsenteismoEmLotes(eq(p),isNull(),isNull(),isNull(),anyInt(),any())).thenAnswer(inv -> {
             Consumer<List<RelatorioAbsenteismoDTO>> lote=inv.getArgument(5);
             lote.accept(List.of(new RelatorioAbsenteismoDTO(1L,"Joana", "Cargo", "RJ", "Manhã",
-                    1,0,0,1,50,1,2,960,1)));
+                    1,0,0,1,50.0,1,2,960,1)));
             lote.accept(List.of(new RelatorioAbsenteismoDTO(1L,"Joana", "Cargo", "RJ", "Tarde",
                     0,1,0,1,33.33,1,3,1440,2)));
             return 1L;
@@ -84,6 +84,7 @@ class ApuracaoAbsenteismoExportadaTest {
             var total=PlanilhaXlsxAssercoes.linhasXlsx(dados.toByteArray()).stream()
                     .filter(l -> !l.isEmpty()&&l.getFirst().startsWith("TOTAL GERAL")).findFirst().orElseThrow();
             assertEquals(List.of("5","1","1","0","2","40.0"),total.subList(4,10));
+            assertEquals("CONTRATO", PlanilhaXlsxAssercoes.linhasXlsx(dados.toByteArray()).get(5).getLast());
             conferirMetadadosDaPlanilha(dados.toByteArray());
         } else assertTrue(texto.contains("40,00%"));
     }
@@ -115,7 +116,7 @@ class ApuracaoAbsenteismoExportadaTest {
             for (var entrada = zip.getNextEntry(); entrada != null; entrada = zip.getNextEntry()) {
                 if (!entrada.getName().equals("xl/worksheets/sheet1.xml")) continue;
                 String xml = new String(zip.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
-                int filtro = xml.indexOf("<autoFilter ref=\"A6:L8\""), faixas = xml.indexOf("<mergeCells");
+                int filtro = xml.indexOf("<autoFilter ref=\"A6:M8\""), faixas = xml.indexOf("<mergeCells");
                 assertTrue(filtro >= 0 && faixas > filtro);
                 return;
             }

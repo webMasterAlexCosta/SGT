@@ -1,5 +1,7 @@
 package com.example.siggtrat.servico;
 
+import static com.example.siggtrat.utilitario.UtilitarioPercentual.percentual;
+
 import com.example.siggtrat.configuracao.NomesCache;
 import com.example.siggtrat.configuracao.ServicoChaveCacheRedis;
 import com.example.siggtrat.constante.ConstantesDominio;
@@ -226,7 +228,7 @@ public class PainelServico implements com.example.siggtrat.diagnostico.Diagnosti
 
     private PainelEfetivoDTO.PontoDiario pontoVazio(LocalDate data) {
         return new PainelEfetivoDTO.PontoDiario(
-                data, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0D, 0D);
+                data, 0, 0, 0, 0, 0, 0, 0, 0, 0, null, null);
     }
 
     private List<PainelEfetivoDTO.PontoDiario> agruparSeriePorMes(
@@ -275,7 +277,7 @@ public class PainelServico implements com.example.siggtrat.diagnostico.Diagnosti
      */
     private PainelEfetivoDTO.Resumo resumirEfetivo(List<PainelEfetivoDTO.PontoDiario> serie) {
         if (serie == null || serie.isEmpty()) {
-            return new PainelEfetivoDTO.Resumo(0, 0, 0, 0, 0, 0, 0, 0, 0, 0D, 0D);
+            return new PainelEfetivoDTO.Resumo(0, 0, 0, 0, 0, 0, 0, 0, 0, null, null);
         }
         PainelEfetivoDTO.PontoDiario ponto = serie.get(serie.size() - 1);
         return new PainelEfetivoDTO.Resumo(
@@ -341,11 +343,6 @@ public class PainelServico implements com.example.siggtrat.diagnostico.Diagnosti
                 Comparator.comparingLong(PainelEfetivoDTO.DetalheDimensao::efetivoAlocado).reversed()
                         .thenComparing(PainelEfetivoDTO.DetalheDimensao::nome, String.CASE_INSENSITIVE_ORDER));
         return resultado;
-    }
-
-    private double percentual(long numerador, long denominador) {
-        if (denominador <= 0L) return 0D;
-        return Math.round((numerador * 10000D) / denominador) / 100D;
     }
 
     private static final class AcumuladorDimensao {
@@ -529,8 +526,8 @@ public class PainelServico implements com.example.siggtrat.diagnostico.Diagnosti
                 periodo.registrosOperacionais() - periodoAnterior.registrosOperacionais(),
                 ausenciasPeriodo - ausenciasPeriodoAnterior,
                 periodo.repousosTrabalhados() - periodoAnterior.repousosTrabalhados(),
-                arredondarUmaCasa(periodo.taxaPresenca() - periodoAnterior.taxaPresenca()),
-                arredondarUmaCasa(periodo.taxaAbsenteismo() - periodoAnterior.taxaAbsenteismo())
+                variacaoTaxa(periodo.taxaPresenca(), periodoAnterior.taxaPresenca()),
+                variacaoTaxa(periodo.taxaAbsenteismo(), periodoAnterior.taxaAbsenteismo())
         ) : null;
         PainelGestaoDTO.PressaoOperacional pressao = painelRepositorio.obterPressaoOperacional(
                 inicioPeriodo, referencia, efetivo.empregadosAtivosCadastrados(), ausenciasPeriodo,
@@ -768,7 +765,7 @@ public class PainelServico implements com.example.siggtrat.diagnostico.Diagnosti
                     rotaDados
             ));
         }
-        if (frequencia.empregadosEsperados() > 0 && frequencia.percentualCobertura() < 95.0) {
+        if (frequencia.percentualCobertura() != null && frequencia.percentualCobertura() < 95.0) {
             alertas.add(new PainelGestaoDTO.AlertaGestao(
                     "COBERTURA_FREQUENCIA", frequencia.percentualCobertura() < 85.0 ? "CRITICO" : "AVISO",
                     "Cobertura de frequência incompleta",
@@ -852,6 +849,10 @@ public class PainelServico implements com.example.siggtrat.diagnostico.Diagnosti
                     "Usuário Gestão Local sem vínculo com uma unidade de gestão.");
         }
         return user.getGestaoLocal().getId();
+    }
+
+    private Double variacaoTaxa(Double atual, Double anterior) {
+        return atual == null || anterior == null ? null : arredondarUmaCasa(atual - anterior);
     }
 
     private double arredondarUmaCasa(double valor) {

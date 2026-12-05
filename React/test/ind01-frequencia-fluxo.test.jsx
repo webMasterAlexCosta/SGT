@@ -14,15 +14,16 @@ import { useLogicaFrequencia } from '../src/modules/rh/pages/PaginaFrequencia/us
 
 let frequencias;
 let historicos;
+let vinculoDaGrade;
 const empregado = { id: 17, nome: 'Ana Silva', matricula: 'MAT-123', cpf: '111.111.111-11', lotacaoId: 7, lotacaoNome: 'Lotação 7', turnoId: 8, turnoDescricao: 'Turno 8', cargoNome: 'Cargo' };
 beforeEach(() => {
   requisitar.mockReset(); notificar.mockReset(); atualizarPerfil.mockReset(); confirmarComSenha.mockClear(); frequencias = [];
-  user.perfil = 'OPERACIONAL'; historicos = [];
+  user.perfil = 'OPERACIONAL'; historicos = []; vinculoDaGrade = null;
   requisitar.mockImplementation(async ({ url, method, data }) => {
     if (url === '/lotacoes') return [{ id: 7, nome: 'Lotação 7', turnos: [{ id: 8, descricao: 'Turno 8' }] }];
     if (url === '/contratos') return [{ id: 9, ativo: true }];
     if (url === '/jornadas') return [{ id: 8, descricao: 'Turno 8', dias: [] }];
-    if (url === '/empregados/filtrados-frequencia') return { content: [empregado], totalElements: 1, totalPages: 1, number: 0 };
+    if (url === '/empregados/filtrados-frequencia') return { content: [{ ...empregado, vinculoContratualId: vinculoDaGrade }], totalElements: 1, totalPages: 1, number: 0 };
     if (url === '/frequencias' && method === 'GET') return frequencias;
     if (url === '/frequencias' && method === 'POST') return { ...data, id: 71, empregado: { id: 17 } };
     if (url === '/vinculos-contratuais') return { content: [{ id: 902, pessoaId: 202, contratoId: 9, matricula: 'MAT-1234', pessoaNome: 'Ana Silva' }], totalPages: 1 };
@@ -49,6 +50,20 @@ describe('IND-01: comportamento de gravação da grade real', () => {
     expect(result.current.estado.listaDaFrequencia[0].alterado).not.toBe(true);
     expect(requisitar.mock.calls.filter(([r]) => r.method === 'POST')).toEqual([]);
     expect(requisitar.mock.calls.filter(([r]) => r.url === '/vinculos-contratuais')).toEqual([]);
+  });
+
+  it('lança a pendência diretamente com o vínculo recebido na grade', async () => {
+    vinculoDaGrade = 501;
+    const { result } = await carregar();
+    expect(result.current.estado.listaDaFrequencia[0]).toMatchObject({
+      jaSalvo: false, identidadeCanonicaDisponivel: true, vinculoContratualId: 501,
+    });
+    await act(async () => result.current.acoes.invocarMudancaDeStatusDoUsuarioNaTabela(17, 'PRESENCA'));
+    await act(async () => result.current.acoes.invocarGatilhoDeDespachoAoServidorGlobal());
+    const postagens = requisitar.mock.calls.filter(([consulta]) => consulta.method === 'POST');
+    expect(postagens).toHaveLength(1);
+    expect(postagens[0][0].data).toMatchObject({ empregado: { id: 17 }, vinculoContratualId: 501, status: 'PRESENCA' });
+    expect(requisitar.mock.calls.some(([consulta]) => consulta.url.includes('historico-contratos'))).toBe(false);
   });
 
   it('mantém envio com ID explícito e origem da linha para conferência Java', async () => {

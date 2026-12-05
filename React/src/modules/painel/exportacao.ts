@@ -1,3 +1,4 @@
+import { celulaTaxaPercentual, textoPercentual as formatarPercentual } from "./percentuais";
 import type * as DTO from '../../contracts/java';
 import type { CoverageView, StaffingReport } from '../../contracts/painel';
 import type { SpreadsheetValue, SpreadsheetStyle, SpreadsheetRow } from '../../core/export/xlsx';
@@ -104,8 +105,10 @@ const estiloCritico = {
 
 const celula = (conteudo: SpreadsheetValue, estilo: SpreadsheetStyle = estiloTexto) => celulaXlsx(conteudo, estilo);
 const celulaInteiro = (conteudo: number | null | undefined) => celulaXlsx(numero(conteudo), estiloInteiro);
-const celulaPercentual = (conteudo: number | null | undefined) => celulaXlsx(percentual(conteudo), estiloPercentual);
-const celulaPp = (conteudo: number | null | undefined) => celulaXlsx(numero(conteudo), estiloDecimal);
+const celulaPercentual = (conteudo: number | null | undefined) => celulaTaxaPercentual(conteudo, estiloTexto, estiloPercentual);
+const celulaPp = (conteudo: number | null | undefined) => conteudo == null
+  ? celulaXlsx("Sem base", estiloTexto)
+  : celulaXlsx(conteudo, estiloDecimal);
 
 const celulaCobertura = (frequencia: CoverageView = {}) => Number(frequencia.empregadosEsperados || 0) > 0
   ? celulaPercentual(frequencia.percentualCobertura)
@@ -115,7 +118,7 @@ const celulaTaxaOperacional = (periodo: Partial<DTO.PainelGestaoDTOAnalisePeriod
   ? celulaPercentual(periodo[campo])
   : celulaXlsx("Sem lançamentos", estiloTexto);
 
-const textoPercentual = (conteudo: number | null | undefined) => `${Number(conteudo || 0).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+const textoPercentual = (conteudo: number | null | undefined) => formatarPercentual(conteudo, 1);
 const textoCobertura = (frequencia: CoverageView = {}) => Number(frequencia.empregadosEsperados || 0) > 0
   ? textoPercentual(frequencia.percentualCobertura)
   : "Não aplicável";
@@ -545,7 +548,7 @@ const planilhaIntegridade = (dados: DTO.PainelGestaoDTO) => {
 
   const controles = [
     ["Vínculos organizacionais e contratuais íntegros", Number(integridade.totalInconsistencias || 0) === 0, `${valor(integridade.totalInconsistencias)} inconsistência(s)`],
-    ["Cobertura da frequência em pelo menos 95%", Number(dados.frequencia?.empregadosEsperados || 0) === 0 || Number(dados.frequencia?.percentualCobertura || 0) >= 95, `${Number(dados.frequencia?.percentualCobertura || 0).toFixed(1)}%`],
+    ["Cobertura da frequência em pelo menos 95%", Number(dados.frequencia?.empregadosEsperados || 0) === 0 || Number(dados.frequencia?.percentualCobertura || 0) >= 95, `${textoPercentual(dados.frequencia?.percentualCobertura)}`],
     ["Nenhum contrato vencido mantido como ativo", Number(dados.contratos?.vencidosMarcadosAtivos || 0) === 0, `${valor(dados.contratos?.vencidosMarcadosAtivos)} contrato(s)`],
     ["Nenhum empregado ativo sem contrato vigente", Number(dados.efetivo?.ativosSemContrato || 0) === 0, `${valor(dados.efetivo?.ativosSemContrato)} empregado(s)`],
     ["Nenhum trabalho fora da escala sem RT", Number(dados.frequencia?.trabalhosForaEscalaSemRt || 0) === 0, `${valor(dados.frequencia?.trabalhosForaEscalaSemRt)} registro(s)`],

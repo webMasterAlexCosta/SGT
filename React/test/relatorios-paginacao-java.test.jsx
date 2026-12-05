@@ -2,7 +2,7 @@
 // por colaborador, com várias linhas temporais possíveis para a mesma pessoa.
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom/vitest';
 
 const { requisitar, iniciarExportacao } = vi.hoisted(() => ({ requisitar: vi.fn(), iniciarExportacao: vi.fn() }));
@@ -19,6 +19,10 @@ let contextosDoPrimeiro;
 let nomeAusente;
 let periodoAbs;
 let coberturaAbs;
+let periodoFrequencia;
+let contratosHomonimos;
+let diarioFrequencia;
+let resumoAbsenteismo;
 const paginarComoJava = params => {
   const tamanho = Math.min(Math.max(Number(params.size ?? 100), 25), 500);
   const totalPaginas = Math.ceil(totalColaboradores / tamanho);
@@ -34,22 +38,31 @@ beforeEach(() => {
   nomeAusente = false;
   periodoAbs = null;
   coberturaAbs = null;
+  periodoFrequencia = null;
+  contratosHomonimos = false;
+  diarioFrequencia = {};
+  resumoAbsenteismo = null;
   iniciarExportacao.mockReset().mockResolvedValue({ id: 'job-sintetico' });
   requisitar.mockReset().mockImplementation(async ({ url, params = {} }) => {
     if (url === '/relatorios/filtros') return {
       contratos: [
-        { id: 1, numeroContrato: 'ATIVO-01', descricao: 'Contrato ativo', ativo: true },
-        { id: 2, numeroContrato: 'HISTORICO-02', descricao: 'Contrato histórico autorizado', ativo: false },
+        { id: 1, numeroContrato: contratosHomonimos ? 'LAB-IGUAL' : 'ATIVO-01', anoContrato: 2026, descricao: contratosHomonimos ? 'Serviço comum' : 'Contrato ativo', ativo: true },
+        { id: 2, numeroContrato: contratosHomonimos ? 'LAB-IGUAL' : 'HISTORICO-02', anoContrato: 2027, descricao: contratosHomonimos ? 'Serviço comum' : 'Contrato histórico autorizado', ativo: false },
       ], lotacoes: [], turnos: [],
     };
     if (url === '/relatorios/frequencia-consolidada/paginada') {
       const { ids, ...pagina } = paginarComoJava(params);
-      return {
+      if (periodoFrequencia?.semDiasConcluidos) return {
         ...pagina, completo: true, inicio: params.inicio, fim: params.fim,
+        periodo: periodoFrequencia, registros: [], totalColaboradores: 0, totalPaginas: 0, ultima: true,
+      };
+      return {
+        ...pagina, completo: true, inicio: params.inicio, fim: periodoFrequencia?.dataCorte ?? params.fim,
+        periodo: periodoFrequencia,
         registros: ids.flatMap(id => Array.from({ length: id === 1 ? contextosDoPrimeiro : 1 }, (_, context) => ({
           empregadoId: id, chaveAlocacao: `${id}-contexto-${context}`, nome: nomeAusente ? null : `Pessoa ${id}`,
           cargo: `Cargo ${id}`, lotacao: id === 1 && contextosDoPrimeiro > 1 ? `Lotação histórica ${context + 1}` : `Lotação ${id}`,
-          contrato: `Contrato do contexto ${context + 1}`, turno: 'Diurno', diario: {}, totais: {},
+          contrato: `Contrato do contexto ${context + 1}`, turno: 'Diurno', diario: diarioFrequencia, totais: {},
         }))),
       };
     }
@@ -62,11 +75,11 @@ beforeEach(() => {
         faltas: 0, atestados: 0, dsrPerdido: 0, taxaIndividual: 0, disrupcao: 0,
       }))) };
     }
-    if (url === '/relatorios/absenteismo/resumo') return { totalColaboradores, diasTrabalhaveis: totalColaboradores * 20, maioresTaxas: [], periodo: periodoAbs, cobertura: coberturaAbs };
+    if (url === '/relatorios/absenteismo/resumo') return { totalColaboradores, diasTrabalhaveis: totalColaboradores * 20, taxaGeral: 0, maioresTaxas: [], periodo: periodoAbs, cobertura: coberturaAbs, ...resumoAbsenteismo };
     throw new Error(`Consulta não prevista pela reprodução: ${url}`);
   });
 });
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('Filtros históricos autorizados pelo Java', () => {
   it('oferece o contrato inativo no relatório mensal e o envia como filtro', async () => {
@@ -79,6 +92,77 @@ describe('Filtros históricos autorizados pelo Java', () => {
     expect(requisitar).toHaveBeenCalledWith(expect.objectContaining({ url: '/relatorios/frequencia-consolidada/paginada', params: expect.objectContaining({ contratoIds: ['2'] }) }));
   });
 
+  it('distingue exercícios com número e descrição iguais e mantém a seleção fechada', async () => {
+    contratosHomonimos = true;
+    render(<PaginaRelatorioFrequencia />);
+    fireEvent.click(screen.getByRole('button', { name: /Todos os contratos/ }));
+    const ativo = await screen.findByRole('checkbox', { name: 'LAB-IGUAL/2026 · Serviço comum' });
+    const antigo = screen.getByRole('checkbox', { name: 'LAB-IGUAL/2027 · Serviço comum' });
+    fireEvent.click(ativo);
+    fireEvent.click(antigo);
+    const seletor = screen.getByRole('button', { name: 'LAB-IGUAL/2026 · Serviço comum, LAB-IGUAL/2027 · Serviço comum' });
+    fireEvent.click(seletor);
+    expect(seletor).toHaveAttribute('aria-expanded', 'false');
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar Relatório' }));
+    await screen.findByText('Pessoa 1');
+    expect(requisitar).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/relatorios/frequencia-consolidada/paginada', params: expect.objectContaining({ contratoIds: ['1', '2'] }),
+    }));
+    fireEvent.click(screen.getByRole('button', { name: /XLSX/ }));
+    expect(iniciarExportacao).toHaveBeenCalledWith(expect.objectContaining({
+      formato: 'XLSX', parametros: expect.objectContaining({ contratoIds: ['1', '2'] }),
+    }));
+  });
+
+  it('mantém os IDs quando o absenteísmo consulta dois exercícios do mesmo número', async () => {
+    contratosHomonimos = true;
+    render(<PaginaRelatorioAbsenteismo />);
+    const maisAntigo = await screen.findByRole('option', { name: 'LAB-IGUAL/2026 · Serviço comum' });
+    const maisRecente = screen.getByRole('option', { name: 'LAB-IGUAL/2027 · Serviço comum' });
+    expect(maisAntigo).toHaveValue('1');
+    expect(maisRecente).toHaveValue('2');
+    const seletor = screen.getByLabelText('Contrato', { exact: true });
+    for (const id of ['1', '2']) {
+      fireEvent.change(seletor, { target: { value: id } });
+      fireEvent.click(screen.getByRole('button', { name: 'CALCULAR' }));
+      await screen.findByText('Pessoa 1');
+      expect(seletor).toHaveValue(id);
+      expect(requisitar).toHaveBeenCalledWith(expect.objectContaining({
+        url: '/relatorios/absenteismo/paginado', params: expect.objectContaining({ contratoId: id }),
+      }));
+      fireEvent.click(screen.getByRole('button', { name: /Excel/ }));
+      expect(iniciarExportacao).toHaveBeenCalledWith(expect.objectContaining({
+        formato: 'XLSX', parametros: expect.objectContaining({ contratoId: id }),
+      }));
+    }
+  });
+
+  it('consulta o catálogo da competência de absenteísmo e mantém a mesma seleção por ID', async () => {
+    vi.setSystemTime(new Date('2026-01-08T16:00:00Z'));
+    const previa = requisitar.getMockImplementation();
+    const janeiro = '731/2024 (01/01/2026 a 04/01/2026) | 842/2026 (05/01/2026 a 07/01/2026)';
+    requisitar.mockImplementation(config => {
+      if (config.url !== '/relatorios/filtros') return previa(config);
+      return Promise.resolve({
+        contratos: [{ id: 1, identificacaoTemporal: config.params.inicio === '2026-01-01' ? janeiro : '731/2024' }],
+        lotacoes: [], turnos: [],
+      });
+    });
+    render(<PaginaRelatorioAbsenteismo />);
+    const seletor = screen.getByLabelText('Contrato', { exact: true });
+    await screen.findByRole('option', { name: janeiro });
+    fireEvent.change(seletor, { target: { value: '1' } });
+    fireEvent.change(screen.getByLabelText('Ano da competência'), { target: { value: '2025' } });
+    fireEvent.change(screen.getByLabelText('Competência', { exact: true }), { target: { value: '12' } });
+    expect(await screen.findByRole('option', { name: '731/2024', selected: true })).toHaveValue('1');
+    await waitFor(() => expect(requisitar).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/relatorios/filtros', params: { inicio: '2025-12-01', fim: '2025-12-31' },
+    })));
+    expect(requisitar).toHaveBeenCalledWith(expect.objectContaining({
+      url: '/relatorios/filtros', params: { inicio: '2026-01-01', fim: '2026-01-31' },
+    }));
+  });
+
   it('oferece o contrato inativo no absenteísmo e o envia como filtro', async () => {
     render(<PaginaRelatorioAbsenteismo />);
     await screen.findByRole('option', { name: /HISTORICO-02/ });
@@ -86,6 +170,72 @@ describe('Filtros históricos autorizados pelo Java', () => {
     fireEvent.click(screen.getByRole('button', { name: 'CALCULAR' }));
     await screen.findByText('Pessoa 1');
     expect(requisitar).toHaveBeenCalledWith(expect.objectContaining({ url: '/relatorios/absenteismo/paginado', params: expect.objectContaining({ contratoId: '2' }) }));
+  });
+});
+
+describe('Corte oficial em Brasília', () => {
+  it('usa ontem como padrão e fixa o corte do servidor nas páginas e nos downloads', async () => {
+    vi.setSystemTime(new Date('2026-12-05T02:59:59Z'));
+    periodoFrequencia = { inicio: '2026-12-01', fim: '2026-12-31', dataCorte: '2026-12-03', semDiasConcluidos: false, periodoParcial: true };
+    diarioFrequencia = { '2026-12-02': { status: 'SEM_LANCAMENTO' }, '2026-12-03': { status: 'FALTA' } };
+    render(<PaginaRelatorioFrequencia />);
+    expect(screen.getByLabelText('Fim')).toHaveValue('2026-12-03');
+    fireEvent.change(screen.getByLabelText('Fim'), { target: { value: '2026-12-31' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar Relatório' }));
+    await screen.findByText('Pessoa 1');
+    expect(screen.getByRole('status')).toHaveTextContent('Apuração oficial até 03/12/2026 (Brasília).');
+    expect(screen.getByRole('status')).toHaveTextContent('Período parcial solicitado de 01/12/2026 a 31/12/2026.');
+    const linha = within(linhasPrincipais()[0]);
+    expect(linha.getByTitle('Sem alocação na data')).toHaveTextContent('NA');
+    expect(linha.getByTitle('Pendente de lançamento')).toHaveTextContent('SL');
+    expect(linha.getByTitle('Falta Injustificada')).toHaveTextContent('F');
+    expect(screen.getByText('Sem alocação na data')).toBeVisible();
+    expect(screen.getByText('Pendente de lançamento')).toBeVisible();
+    const consultas = () => requisitar.mock.calls.filter(([r]) => r.url.endsWith('/paginada'));
+    expect(consultas().at(-1)[0].params).not.toHaveProperty('dataCorte');
+    const colunas = screen.getAllByRole('columnheader');
+    expect(colunas.some(coluna => coluna.textContent.includes('04'))).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /Próxima/ }));
+    await screen.findByText('Pessoa 6');
+    const esperado = { inicio: '2026-12-01', fim: '2026-12-31', dataCorte: '2026-12-03' };
+    expect(consultas().at(-1)[0].params).toMatchObject(esperado);
+    for (const [formato, botao] of [['PDF', /PDF/i], ['XLSX', /XLSX/i]]) {
+      fireEvent.click(screen.getByRole('button', { name: botao }));
+      expect(iniciarExportacao).toHaveBeenCalledWith(expect.objectContaining({
+        formato, parametros: expect.objectContaining(esperado),
+      }));
+    }
+  });
+
+  it('abre no mês corrente sem intervalo invertido em 1º de janeiro', async () => {
+    vi.setSystemTime(new Date('2026-01-01T04:12:00Z'));
+    periodoFrequencia = { inicio: '2026-01-01', fim: '2026-01-01', dataCorte: null, semDiasConcluidos: true, periodoParcial: true };
+    render(<PaginaRelatorioFrequencia />);
+    expect(screen.getByLabelText('Início')).toHaveValue('2026-01-01');
+    expect(screen.getByLabelText('Fim')).toHaveValue('2026-01-01');
+    expect(screen.getByRole('status')).toHaveTextContent('Sem base');
+    fireEvent.click(screen.getByRole('button', { name: 'Gerar Relatório' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Gerar Relatório' })).toBeEnabled());
+    expect(screen.getByRole('status')).toHaveTextContent('nenhum dia concluído');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(iniciarExportacao).not.toHaveBeenCalled();
+  });
+});
+
+describe('Taxa geral de absenteísmo', () => {
+  it.each([
+    { dias: 0, taxa: null, valor: '—', mensagem: /Sem dias previstos/ },
+    { dias: 0, taxa: 0, valor: '—', mensagem: /Sem dias previstos/ },
+    { dias: 1, taxa: 0, valor: '0%', mensagem: /dentro da meta/ },
+    { dias: 1, taxa: null, valor: '—', mensagem: /Taxa indisponível/ },
+  ])('trata a taxa $taxa com $dias dias previstos', async ({ dias, taxa, valor, mensagem }) => {
+    resumoAbsenteismo = { diasTrabalhaveis: dias, taxaGeral: taxa };
+    render(<PaginaRelatorioAbsenteismo />);
+    fireEvent.click(screen.getByRole('button', { name: 'CALCULAR' }));
+    const titulo = await screen.findByText('Taxa de Absenteísmo', { exact: true });
+    const cartao = within(titulo.parentElement.parentElement);
+    expect(await cartao.findByText(mensagem)).toBeVisible();
+    expect(cartao.getByRole('heading', { name: valor })).toBeVisible();
   });
 });
 

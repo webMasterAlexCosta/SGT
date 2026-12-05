@@ -192,6 +192,11 @@
   text-overflow: ellipsis;
 }
 
+.nome .contrato {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .lotacao {
   left: 14rem;
   width: 11rem;

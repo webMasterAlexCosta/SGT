@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { rotuloContratoRelatorio } from "../../../../../../core/formatters/contratoRelatorio";
 import { AlertTriangle, Briefcase, Calendar, ChevronDown, Clock, Filter, MapPin, Search } from "lucide-react";
 import estilos from "./index.module.css";
 
@@ -55,7 +56,7 @@ export const FiltrosRelatorio = ({
   }, [dataInicio, dataFim]);
 
   const listaContratos = contratos || [];
-  const todosSelecionados = contratosSelecionados.length === 0 || contratosSelecionados.length === listaContratos.length;
+  const todosSelecionados = contratosSelecionados.length === 0;
 
   const alternarContrato = (id: (string)) =>
     setContratosSelecionados(
@@ -64,12 +65,10 @@ export const FiltrosRelatorio = ({
         : [...contratosSelecionados, id]
     );
 
-  const contratoUnico = listaContratos.find((c) => String(c.id) === contratosSelecionados[0]);
   const rotuloContrato = todosSelecionados
     ? "Todos os contratos autorizados"
-    : contratosSelecionados.length === 1
-      ? `${contratoUnico?.numero ? `${contratoUnico.numero} · ` : ""}${contratoUnico?.nome || contratoUnico?.descricao || "1 selecionado"}`
-      : `${contratosSelecionados.length} contratos selecionados`;
+    : listaContratos.filter((contrato) => contratosSelecionados.includes(String(contrato.id)))
+        .map(rotuloContratoRelatorio).join(", ");
 
   return (
     <section className={estilos.cartao}>
@@ -110,7 +109,7 @@ export const FiltrosRelatorio = ({
             onClick={() => setDropdownContratoAberto((prev) => !prev)}
             aria-expanded={dropdownContratoAberto}
           >
-            <span className={estilos.textoSeletor}>{rotuloContrato}</span>
+            <span className={estilos.textoSeletor} title={rotuloContrato}>{rotuloContrato}</span>
             <ChevronDown size={15} className={`${estilos.seta} ${dropdownContratoAberto ? estilos.setaAberta : ""}`} />
           </button>
 
@@ -135,7 +134,7 @@ export const FiltrosRelatorio = ({
                         checked={contratosSelecionados.includes(id)}
                         onChange={() => alternarContrato(id)}
                       />
-                      <span>{contrato.numero ? `${contrato.numero} · ` : ""}{contrato.nome || contrato.descricao}</span>
+                      <span>{rotuloContratoRelatorio(contrato)}</span>
                     </label>
                   );
                 })}

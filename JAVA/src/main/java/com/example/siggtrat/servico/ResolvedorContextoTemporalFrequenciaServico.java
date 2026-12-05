@@ -122,11 +122,15 @@ public class ResolvedorContextoTemporalFrequenciaServico implements com.example.
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "Mais de um Vínculo Contratual operacional foi encontrado na mesma data.");
         }
-        return resolverEntidades(pessoa, vigentes.get(0).vinculo(), dataReferencia);
+        return resolverEntidades(pessoa, vigentes.get(0).vinculo(), dataReferencia, Instant.now());
     }
 
     /** Contrato público canônico: o frontend informa o Vínculo, não um Empregado duplicado. */
     public Contexto resolverPorVinculo(Long vinculoId, LocalDate dataReferencia) {
+        return resolverPorVinculo(vinculoId, dataReferencia, Instant.now());
+    }
+
+    Contexto resolverPorVinculo(Long vinculoId, LocalDate dataReferencia, Instant conhecimento) {
         if (vinculoId == null || dataReferencia == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Vínculo e data de referência são obrigatórios.");
@@ -134,11 +138,11 @@ public class ResolvedorContextoTemporalFrequenciaServico implements com.example.
         VinculoContratual vinculo = vinculoRepositorio.findById(vinculoId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST,
                         "Vínculo Contratual não encontrado."));
-        return resolverEntidades(vinculo.getPessoa(), vinculo, dataReferencia);
+        return resolverEntidades(vinculo.getPessoa(), vinculo, dataReferencia, conhecimento);
     }
 
-    private Contexto resolverEntidades(Pessoa pessoa, VinculoContratual vinculo, LocalDate dataReferencia) {
-        Instant conhecimento = Instant.now();
+    private Contexto resolverEntidades(Pessoa pessoa, VinculoContratual vinculo, LocalDate dataReferencia,
+            Instant conhecimento) {
         PosicaoVinculoTemporalDTO posicaoVinculo = motorVinculo.reconstruir(vinculo, dataReferencia, conhecimento);
         PosicaoTemporalContratoDTO posicaoContrato = motorContrato.reconstruirPosicao(
                 vinculo.getContrato(), dataReferencia, conhecimento);

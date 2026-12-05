@@ -39,3 +39,24 @@ export interface PartialAttendanceState {
 export interface SubmissionProgress { processados: number; total: number; loteAtual: number; totalLotes: number }
 export interface UserFrequencyScope { lotacaoId: string; jornadaId: string; lotacaoNome: string; jornadaNome: string }
 export type FrequencyEmployee = EmpregadoFrequenciaDTO;
+
+export type PeriodoFrequenciaPosto = 'SEMANAL' | 'MENSAL' | 'TRIMESTRAL' | 'ANUAL';
+
+export interface TotaisFrequenciaPosto {
+  previstos: number;
+  lancados: number;
+  pendentes: number;
+  presencas: number;
+  parciais: number;
+  faltas: number;
+  atestados: number;
+  minutosFisicos: number;
+}
+
+export interface AcompanhamentoFrequenciaPosto {
+  inicio: string;
+  fim: string;
+  incluiHoje: boolean;
+  totais: TotaisFrequenciaPosto;
+  faixas: { inicio: string; fim: string; totais: TotaisFrequenciaPosto }[];
+}

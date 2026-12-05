@@ -15,7 +15,9 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
+import org.springframework.data.repository.query.Param;
 import java.util.Optional;
 
 @Repository
@@ -83,6 +85,24 @@ public interface FrequenciaRepositorio extends JpaRepository<Frequencia, Long>, 
 
     Optional<Frequencia> findByEmpregadoIdAndDataReferencia(Long empregadoId, LocalDate dataReferencia);
     Optional<Frequencia> findByVinculoContratualIdAndDataReferencia(Long vinculoId, LocalDate dataReferencia);
+
+    interface NomeFotografado {
+        Long getVinculoId();
+        String getNome();
+    }
+
+    @Query("""
+            select f.vinculoContratual.id as vinculoId, f.empregadoSnapshotNome as nome
+              from Frequencia f
+             where f.vinculoContratual.id in :vinculos and f.dataReferencia = :data
+               and f.lotacaoSnapshotId = :lotacao and f.jornadaSnapshotId = :jornada
+               and f.gestaoLocalSnapshotId = :gestao and f.registradoEm <= :conhecidoAte
+               and f.validadeOperacional = com.example.siggtrat.dominio.frequencia.ValidadeOperacionalFrequencia.VALIDA
+               and f.empregadoSnapshotNome is not null
+            """)
+    List<NomeFotografado> buscarNomesFotografadosNoDia(@Param("vinculos") Collection<Long> vinculos,
+            @Param("data") LocalDate data, @Param("lotacao") Long lotacao, @Param("jornada") Long jornada,
+            @Param("gestao") Long gestao, @Param("conhecidoAte") Instant conhecidoAte);
 
     @org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
     @Query("select f from Frequencia f where f.id = :id")

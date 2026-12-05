@@ -90,7 +90,7 @@ class ContratosCrudHttpIT extends ContratosHttpBase {
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     void leituraEEscritaRespeitamTodosOsPerfisEEscopos() throws Exception {
         var c = criarCenarioPersistido();
-        for (var leitor : List.of(c.localA, c.estadualA, c.nacional, c.presidente, c.admin, c.operacionalA)) {
+        for (var leitor : List.of(c.localA, c.estadualA, c.nacional, c.admin, c.operacionalA)) {
             JsonNode detalhe = consultar(leitor, base(c.contratoA.getId()), "CON-009 leitura no escopo " + leitor.getPerfil());
             assertThat(detalhe.path("id").asLong()).isEqualTo(c.contratoA.getId());
             assertThat(detalhe.path("gestaoLocalId").asLong()).isEqualTo(c.gestaoA.getId());
@@ -101,6 +101,13 @@ class ContratosCrudHttpIT extends ContratosHttpBase {
         for (var leitor : List.of(c.estadualA, c.nacional, c.presidente, c.admin, c.operacionalA))
             executar(leitor, post("/api/contratos").contentType(MediaType.APPLICATION_JSON).content("{}"), 403,
                     "PER-001/002/003/004/005 sem escrita negocial " + leitor.getPerfil());
+        executar(c.presidente, get(base(c.contratoA.getId())), 403, "Presidência não consulta detalhes contratuais");
+        executar(c.presidente, get("/api/contratos"), 403, "Presidência não lista contratos nominais");
+        JsonNode executivo = dados(executar(c.presidente, get("/api/painel-executivo")
+                        .param("competencia", "2026-06").param("dataCorte", DATA.toString()),
+                200, "Presidência consulta a visão agregada"));
+        assertThat(executivo.path("total").path("diasPrevistos").asLong()).isPositive();
+        assertThat(executivo.toString()).doesNotContain("empregadoId", c.pessoaA.getNome());
         executar(null, get("/api/contratos"), 401, "consulta contratual exige autenticação");
         JsonNode local = consultar(c.localA, "/api/contratos", "CON-009 listagem local filtrada");
         assertThat(ids(local)).contains(c.contratoA.getId()).doesNotContain(c.contratoB.getId());
